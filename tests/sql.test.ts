@@ -1,0 +1,405 @@
+/**
+ * Ejecuta las migraciones reales de supabase/migrations en Postgres (PGlite)
+ * con un stub mínimo del esquema "auth" de Supabase, y verifica RLS, la
+ * creación de pedidos, la reserva/devolución de stock y los permisos.
+ */
+import { readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+import { beforeAll, describe, expect, it } from "vitest";
+
+const ADMIN = "11111111-1111-1111-1111-111111111111";
+const INTRUSO = "22222222-2222-2222-2222-222222222222";
+const KEY = "clave-de-prueba-del-servidor-1234567890";
+let db: PGlite;
+
+async function as<T>(role: "anon" | "authenticated", sub: string | null, fn: () => Promise<T>, aal: "aal1" | "aal2" = "aal2"): Promise<T> {
+  const claims = sub ? JSON.stringify({ sub, aal }) : "";
+  await db.exec(`set role ${role}; select set_config('request.jwt.claim.sub', '${sub ?? ""}', false); select set_config('request.jwt.claims', '${claims}', false);`);
+  try {
+    return await fn();
+  } finally {
+    await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false); select set_config('request.jwt.claims', '', false);`);
+  }
+}
+
+const variantId = async (sku: string) =>
+  (await db.query<{ id: string }>(`select id from product_variants where sku = $1`, [sku])).rows[0].id;
+const stockOf = async (sku: string) =>
+  (await db.query<{ stock: number }>(`select stock from product_variants where sku = $1`, [sku])).rows[0].stock;
+
+function payload(items: { variant_id: string; quantity: number }[], extra: Record<string, unknown> = {}) {
+  return JSON.stringify({
+    customer_name: "Cliente Prueba", customer_email: "c@example.com", customer_phone: "2223000000",
+    shipping_method: "retiro", server_key: KEY, items, ...extra,
+  });
+}
+
+beforeAll(async () => {
+  db = new PGlite();
+  await db.exec(`
+    create role anon nologin; create role authenticated nologin;
+    create schema auth;
+    create table auth.users (id uuid primary key, email text);
+    create function auth.uid() returns uuid language sql stable as
+      $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+    grant usage on schema auth to anon, authenticated;
+    create function auth.jwt() returns jsonb language sql stable as
+      $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
+    grant execute on function auth.uid() to anon, authenticated;
+    grant execute on function auth.jwt() to anon, authenticated;
+  `);
+  await db.exec(readFileSync("supabase/migrations/20261118000000_init.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261119000000_suppliers.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261120000000_purchasing.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261121000000_order_protection.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261122000000_fulfillment.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261130000000_pagos_envios.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261130010000_seguridad_panel.sql", "utf8"));
+  await db.exec(readFileSync("supabase/seed.sql", "utf8"));
+  await db.exec(readFileSync("tests/fixtures/demo-products.sql", "utf8"));
+  await db.exec(`update private.server_config set key_hash = encode(sha256(convert_to('${KEY}', 'UTF8')), 'hex')`);
+  await db.exec(`
+    insert into auth.users values ('${ADMIN}', 'socio1@example.com'), ('${INTRUSO}', 'otro@example.com');
+    insert into public.admin_profiles values ('${ADMIN}', 'socio1@example.com', 'Socio 1');
+  `);
+});
+
+describe("migración + seed", () => {
+  it("crea categorías y productos demo", async () => {
+    const r = await db.query<{ n: number }>(`select count(*)::int n from products where is_demo`);
+    expect(r.rows[0].n).toBe(10);
+    const s = await db.query<{ search_text: string }>(`select search_text from products where slug = 'demo-cinturon-cuero'`);
+    expect(s.rows[0].search_text).toContain("articulos de cuero");
+  });
+});
+
+describe("RLS público", () => {
+  it("anon ve solo productos activos", async () => {
+    await db.exec(`update products set active = false where slug = 'demo-mate-madera'`);
+    const n = await as("anon", null, async () => (await db.query<{ n: number }>(`select count(*)::int n from products`)).rows[0].n);
+    expect(n).toBe(9);
+    await db.exec(`update products set active = true where slug = 'demo-mate-madera'`);
+  });
+
+  it("anon no puede leer ni escribir pedidos ni catálogo", async () => {
+    await as("anon", null, async () => {
+      await expect(db.query(`select * from orders`)).rejects.toThrow(/permission denied/);
+      await expect(db.query(`insert into orders (shipping_method, customer_name, customer_email, customer_phone, subtotal, total) values ('retiro','x','x@x.com','123456',0,0)`)).rejects.toThrow();
+      await expect(db.query(`update product_variants set stock = 999`)).rejects.toThrow();
+    });
+  });
+
+  it("un usuario logueado que no es socio no puede administrar", async () => {
+    await as("authenticated", INTRUSO, async () => {
+      const r = await db.query(`update product_variants set stock = 999 returning id`);
+      expect(r.rows).toHaveLength(0); // RLS filtra todas las filas
+      expect((await db.query(`select * from orders`)).rows).toHaveLength(0);
+    });
+  });
+});
+
+describe("create_order", () => {
+  it("crea el pedido con precios de la base y reserva stock", async () => {
+    const v = await variantId("DEMO-01-1");
+    const before = await stockOf("DEMO-01-1");
+    const res = await as("anon", null, () =>
+      db.query<{ r: { number: number; public_token: string } }>(`select create_order($1::jsonb) r`, [
+        payload([{ variant_id: v, quantity: 2 }, { variant_id: v, quantity: 1 }], { price: 1 }),
+      ]),
+    );
+    expect(res.rows[0].r.number).toBe(1001);
+    expect(await stockOf("DEMO-01-1")).toBe(before - 3);
+    const o = await db.query<{ total: number; status: string; payment_status: string; shipping_cost: number }>(`select * from orders where number = 1001`);
+    expect(o.rows[0]).toMatchObject({ total: 3000000, status: "nuevo", payment_status: "pendiente", shipping_cost: 0 });
+
+    const pub = await as("anon", null, () =>
+      db.query<{ r: { total: number; items: unknown[] } }>(`select get_public_order($1::uuid) r`, [res.rows[0].r.public_token]),
+    );
+    expect(pub.rows[0].r.total).toBe(3000000);
+    expect(pub.rows[0].r.items).toHaveLength(1);
+  });
+
+  it("stock insuficiente revierte todo", async () => {
+    const a = await variantId("DEMO-01-1");
+    const b = await variantId("DEMO-07-2"); // stock 1
+    const before = await stockOf("DEMO-01-1");
+    const orders = (await db.query<{ n: number }>(`select count(*)::int n from orders`)).rows[0].n;
+    await expect(
+      as("anon", null, () => db.query(`select create_order($1::jsonb)`, [payload([{ variant_id: a, quantity: 1 }, { variant_id: b, quantity: 5 }])])),
+    ).rejects.toThrow(/INSUFFICIENT_STOCK/);
+    expect(await stockOf("DEMO-01-1")).toBe(before);
+    expect((await db.query<{ n: number }>(`select count(*)::int n from orders`)).rows[0].n).toBe(orders);
+  });
+
+  it("valida datos y dirección de envío", async () => {
+    const v = await variantId("DEMO-03-1");
+    await expect(as("anon", null, () => db.query(`select create_order($1::jsonb)`, [payload([{ variant_id: v, quantity: 1 }], { shipping_method: "correo", shipping_cost: 100 })])))
+      .rejects.toThrow(/INVALID_ORDER/);
+    await expect(as("anon", null, () => db.query(`select create_order($1::jsonb)`, [payload([])]))).rejects.toThrow(/INVALID_ORDER/);
+    await expect(as("anon", null, () => db.query(`select create_order($1::jsonb)`, [payload([{ variant_id: v, quantity: 50 }])]))).rejects.toThrow(/INVALID_ORDER/);
+  });
+
+  it("un socio que solo puso la contraseña (sin el código del celular) no ve ni toca nada", async () => {
+    const aal1 = <T,>(fn: () => Promise<T>) => as("authenticated", ADMIN, fn, "aal1");
+    expect((await aal1(() => db.query(`select * from orders`))).rows).toHaveLength(0);
+    expect((await aal1(() => db.query(`select * from admin_profiles`))).rows).toHaveLength(0);
+    expect((await aal1(() => db.query<{ r: boolean }>(`select is_admin() r`))).rows[0].r).toBe(false);
+    expect((await aal1(() => db.query<{ r: boolean }>(`select tc_is_partner() r`))).rows[0].r).toBe(true);
+    const v = await variantId("DEMO-02-1");
+    await expect(aal1(() => db.query(`select admin_adjust_stock($1::uuid, 5, 'prueba')`, [v]))).rejects.toThrow();
+    expect((await as("authenticated", ADMIN, () => db.query<{ r: boolean }>(`select is_admin() r`))).rows[0].r).toBe(true);
+    expect((await as("authenticated", INTRUSO, () => db.query<{ r: boolean }>(`select tc_is_partner() r`))).rows[0].r).toBe(false);
+  });
+
+  it("sin la clave del servidor nadie puede crear pedidos ni leer la clave", async () => {
+    const v = await variantId("DEMO-03-1");
+    await expect(as("anon", null, () => db.query(`select create_order($1::jsonb)`, [payload([{ variant_id: v, quantity: 1 }], { server_key: "otra-clave-cualquiera-de-30-chars" })])))
+      .rejects.toThrow(/FORBIDDEN/);
+    await expect(as("anon", null, () => db.query(`select create_order($1::jsonb)`, [payload([{ variant_id: v, quantity: 1 }], { server_key: null })])))
+      .rejects.toThrow(/FORBIDDEN/);
+    await expect(as("anon", null, () => db.query(`select * from private.server_config`))).rejects.toThrow(/permission denied/);
+    await expect(as("anon", null, () => db.query(`select tc_server_ok($1)`, [KEY]))).rejects.toThrow(/permission denied/);
+    await expect(as("anon", null, () => db.query(`select server_get_order('nada', gen_random_uuid())`))).rejects.toThrow(/FORBIDDEN/);
+  });
+
+  it("envío por Correo: suma el costo, y es gratis desde $100.000 aunque el pedido diga otra cosa", async () => {
+    const dir = { address_street: "Calle", address_number: "1", address_city: "Rosario", address_province: "Santa Fe", address_postal_code: "2000" };
+    const v = await variantId("DEMO-04-1"); // $25.000
+    const a = await as("anon", null, () =>
+      db.query<{ r: { number: number } }>(`select create_order($1::jsonb) r`, [
+        payload([{ variant_id: v, quantity: 1 }], { ...dir, customer_email: "envio1@example.com", customer_phone: "1100000001", shipping_method: "correo", shipping_cost: 1050000, shipping_service: "Correo Argentino · Clásico a domicilio" }),
+      ]),
+    );
+    const oa = (await db.query<{ subtotal: number; shipping_cost: number; total: number; shipping_service: string }>(`select * from orders where number = $1`, [a.rows[0].r.number])).rows[0];
+    expect(oa).toMatchObject({ subtotal: 2500000, shipping_cost: 1050000, total: 3550000, shipping_service: "Correo Argentino · Clásico a domicilio" });
+
+    const m = await variantId("DEMO-03-1"); // $40.000 x 3 = $120.000
+    const b = await as("anon", null, () =>
+      db.query<{ r: { number: number } }>(`select create_order($1::jsonb) r`, [
+        payload([{ variant_id: m, quantity: 3 }], { ...dir, customer_email: "envio2@example.com", customer_phone: "1100000002", shipping_method: "correo", shipping_cost: 1050000, payment_method: "mercadopago" }),
+      ]),
+    );
+    const ob = (await db.query<{ shipping_cost: number; total: number; payment_method: string }>(`select * from orders where number = $1`, [b.rows[0].r.number])).rows[0];
+    expect(ob).toMatchObject({ shipping_cost: 0, total: 12000000, payment_method: "mercadopago" });
+
+    await expect(as("anon", null, () => db.query(`select create_order($1::jsonb)`, [payload([{ variant_id: v, quantity: 1 }], { ...dir, shipping_method: "correo" })])))
+      .rejects.toThrow(/costo de envío/);
+    await expect(as("anon", null, () => db.query(`select create_order($1::jsonb)`, [payload([{ variant_id: v, quantity: 1 }], { payment_method: "efectivo" })])))
+      .rejects.toThrow(/Medio de pago/);
+  });
+
+  it("Mercado Pago: marca pagado con la clave, controla el monto y es idempotente", async () => {
+    const v = await variantId("DEMO-10-1"); // $14.000
+    const r = await as("anon", null, () =>
+      db.query<{ r: { public_token: string } }>(`select create_order($1::jsonb) r`, [
+        payload([{ variant_id: v, quantity: 1 }], { customer_email: "mp@example.com", customer_phone: "1100000003", payment_method: "mercadopago" }),
+      ]),
+    );
+    const t = r.rows[0].r.public_token;
+    const mark = (amount: number, id = "999") =>
+      as("anon", null, async () => (await db.query<{ r: string }>(`select server_mark_paid_mp($1, $2::uuid, $3, $4) r`, [KEY, t, id, amount])).rows[0].r);
+    await expect(as("anon", null, () => db.query(`select server_mark_paid_mp('mala-clave-mala-clave-mala-clave', $1::uuid, '1', 1400000)`, [t]))).rejects.toThrow(/FORBIDDEN/);
+    expect(await mark(100)).toBe("monto");
+    expect(await mark(1400000)).toBe("ok");
+    expect(await mark(1400000)).toBe("ya_pagado");
+    const o = (await db.query<{ payment_status: string; mp_payment_id: string }>(`select * from orders where public_token = $1`, [t])).rows[0];
+    expect(o).toMatchObject({ payment_status: "pagado", mp_payment_id: "999" });
+    const full = await as("anon", null, async () => (await db.query<{ r: { items: { weight_g: number | null }[]; customer_email: string } }>(`select server_get_order($1, $2::uuid) r`, [KEY, t])).rows[0].r);
+    expect(full.customer_email).toBe("mp@example.com");
+    await as("anon", null, () => db.query(`select server_note_order($1, $2::uuid, 'Envío cargado', true)`, [KEY, t]));
+    expect((await db.query<{ shipping_imported_at: string | null }>(`select shipping_imported_at from orders where public_token = $1`, [t])).rows[0].shipping_imported_at).toBeTruthy();
+  });
+
+  it("rechaza variantes de productos ocultos", async () => {
+    const v = await variantId("DEMO-02-1");
+    await db.exec(`update products set active = false where slug = 'demo-mate-madera'`);
+    await db.exec(`update product_variants set stock = 5 where sku = 'DEMO-02-1'`);
+    await expect(as("anon", null, () => db.query(`select create_order($1::jsonb)`, [payload([{ variant_id: v, quantity: 1 }])]))).rejects.toThrow(/VARIANT_UNAVAILABLE/);
+    await db.exec(`update products set active = true where slug = 'demo-mate-madera'`);
+  });
+});
+
+describe("operaciones del panel", () => {
+  it("un no-socio no puede cambiar estados", async () => {
+    const id = (await db.query<{ id: string }>(`select id from orders where number = 1001`)).rows[0].id;
+    await expect(as("authenticated", INTRUSO, () => db.query(`select admin_update_order_status($1, 'confirmado')`, [id]))).rejects.toThrow(/FORBIDDEN/);
+    await expect(as("anon", null, () => db.query(`select admin_set_payment_status($1, 'pagado')`, [id]))).rejects.toThrow();
+  });
+
+  it("el socio marca pagado, cancela (devuelve stock) y queda registrado", async () => {
+    const id = (await db.query<{ id: string }>(`select id from orders where number = 1001`)).rows[0].id;
+    const before = await stockOf("DEMO-01-1");
+    await as("authenticated", ADMIN, async () => {
+      await db.query(`select admin_set_payment_status($1, 'pagado', 'op 555')`, [id]);
+      await db.query(`select admin_update_order_status($1, 'cancelado', 'prueba')`, [id]);
+      await db.query(`select admin_add_order_note($1, 'nota interna')`, [id]);
+      // el socio sí puede leer pedidos
+      expect((await db.query(`select * from orders`)).rows.length).toBeGreaterThan(0);
+    });
+    expect(await stockOf("DEMO-01-1")).toBe(before + 3);
+    const ev = await db.query<{ type: string; actor_email: string | null }>(`select type, actor_email from order_events where order_id = $1 order by created_at, type`, [id]);
+    expect(ev.rows.filter((e) => e.type !== "creado").every((e) => e.actor_email === "socio1@example.com")).toBe(true);
+    await expect(as("authenticated", ADMIN, () => db.query(`select admin_update_order_status($1, 'confirmado')`, [id]))).rejects.toThrow(/INVALID_TRANSITION/);
+  });
+
+  it("el socio edita catálogo y queda updated_by", async () => {
+    await as("authenticated", ADMIN, async () => {
+      const r = await db.query(`update products set featured = true where slug = 'demo-mate-madera' returning id`);
+      expect(r.rows).toHaveLength(1);
+    });
+    const p = await db.query<{ updated_by: string }>(`select updated_by from products where slug = 'demo-mate-madera'`);
+    expect(p.rows[0].updated_by).toBe(ADMIN);
+  });
+});
+
+describe("proveedores (SQL)", () => {
+  it("solo los socios ven y editan proveedores; el historial se registra solo", async () => {
+    const v = await variantId("DEMO-03-1");
+    const offerId = await as("authenticated", ADMIN, async () => {
+      const s = await db.query<{ id: string }>(`insert into suppliers (name) values ('Prov SQL') returning id`);
+      const o = await db.query<{ id: string }>(
+        `insert into supplier_offers (supplier_id, variant_id, cost, quality) values ($1, $2, 250000, 4) returning id`,
+        [s.rows[0].id, v],
+      );
+      await db.query(`update supplier_offers set cost = 260000 where id = $1`, [o.rows[0].id]);
+      await db.query(`update supplier_offers set notes = 'x' where id = $1`, [o.rows[0].id]);
+      return o.rows[0].id;
+    });
+    const hist = await db.query<{ cost: number; actor_email: string }>(
+      `select cost, actor_email from supplier_price_history where offer_id = $1 order by recorded_at, cost`, [offerId]);
+    expect(hist.rows.map((h) => h.cost)).toEqual([250000, 260000]);
+    expect(hist.rows.every((h) => h.actor_email === "socio1@example.com")).toBe(true);
+
+    await as("authenticated", INTRUSO, async () => {
+      expect((await db.query(`select * from suppliers`)).rows).toHaveLength(0);
+      expect((await db.query(`select * from supplier_offers`)).rows).toHaveLength(0);
+      await expect(db.query(`insert into supplier_price_history (offer_id, cost) values ($1, 1)`, [offerId])).rejects.toThrow();
+    });
+    await as("anon", null, async () => {
+      await expect(db.query(`select * from suppliers`)).rejects.toThrow(/permission denied/);
+      await expect(db.query(`select * from supplier_offers`)).rejects.toThrow(/permission denied/);
+    });
+  });
+
+  it("borrar la variante desvincula la oferta y borrar el proveedor borra sus ofertas", async () => {
+    const sid = (await db.query<{ id: string }>(`select id from suppliers where name = 'Prov SQL'`)).rows[0].id;
+    await db.exec(`delete from product_variants where sku = 'DEMO-03-1'`);
+    const o = await db.query<{ variant_id: string | null }>(`select variant_id from supplier_offers where supplier_id = $1`, [sid]);
+    expect(o.rows[0].variant_id).toBeNull();
+    await db.query(`delete from suppliers where id = $1`, [sid]);
+    expect((await db.query(`select * from supplier_offers where supplier_id = $1`, [sid])).rows).toHaveLength(0);
+  });
+});
+
+describe("libro de movimientos y compras (SQL)", () => {
+  it("toda venta, cancelación y edición manual queda en el libro", async () => {
+    const v = await variantId("DEMO-05-1");
+    const res = await as("anon", null, () =>
+      db.query<{ r: { public_token: string } }>(`select create_order($1::jsonb) r`, [payload([{ variant_id: v, quantity: 2 }])]),
+    );
+    expect(res.rows).toHaveLength(1);
+    await db.exec(`update product_variants set stock = stock + 4 where sku = 'DEMO-05-1'`); // edición "por fuera"
+    const moves = await db.query<{ kind: string; qty: number; stock_after: number }>(
+      `select kind, qty, stock_after from stock_movements where variant_id = $1 order by created_at, kind`, [v]);
+    expect(moves.rows.map((m) => m.kind)).toEqual(["inicial", "venta", "ajuste"]);
+    expect(moves.rows.at(-1)!.stock_after).toBe(await stockOf("DEMO-05-1"));
+    // anon nunca puede llamar a apply_stock_movement
+    await expect(as("anon", null, () => db.query(`select apply_stock_movement($1, 100, 'ajuste', null, null, 'x', null)`, [v]))).rejects.toThrow();
+    await expect(as("authenticated", INTRUSO, () => db.query(`select admin_adjust_stock($1, 5, 'robo')`, [v]))).rejects.toThrow(/FORBIDDEN/);
+  });
+
+  it("recepción parcial idempotente, fallados a reclamo y nunca más de lo pedido", async () => {
+    const v = await variantId("DEMO-01-1");
+    const before = await stockOf("DEMO-01-1");
+    const ids = await as("authenticated", ADMIN, async () => {
+      const s = await db.query<{ id: string }>(`insert into suppliers (name) values ('Prov compras') returning id`);
+      const po = await db.query<{ id: string }>(`insert into purchase_orders (supplier_id) values ($1) returning id`, [s.rows[0].id]);
+      const it = await db.query<{ id: string }>(
+        `insert into purchase_order_items (purchase_order_id, variant_id, description, qty_ordered, unit_cost) values ($1, $2, 'Mate', 10, 400000) returning id`,
+        [po.rows[0].id, v]);
+      return { po: po.rows[0].id, item: it.rows[0].id, supplier: s.rows[0].id };
+    });
+    const lines = JSON.stringify([{ item_id: ids.item, qty_good: 6, qty_defective: 1, invoiced_unit_cost: 420000 }]);
+    await expect(as("authenticated", ADMIN, () => db.query(`select receive_purchase_order($1, 'k0', $2::jsonb)`, [ids.po, lines]))).rejects.toThrow(/INVALID_TRANSITION/);
+    await db.query(`update purchase_orders set status = 'enviada' where id = $1`, [ids.po]);
+    const r1 = await as("authenticated", ADMIN, () => db.query<{ s: string }>(`select receive_purchase_order($1, 'k1', $2::jsonb) s`, [ids.po, lines]));
+    const r2 = await as("authenticated", ADMIN, () => db.query<{ s: string }>(`select receive_purchase_order($1, 'k1', $2::jsonb) s`, [ids.po, lines]));
+    expect([r1.rows[0].s, r2.rows[0].s]).toEqual(["recibida_parcial", "recibida_parcial"]);
+    expect(await stockOf("DEMO-01-1")).toBe(before + 6);
+    const claim = await db.query<{ qty: number }>(`select qty from quality_claims where purchase_order_id = $1`, [ids.po]);
+    expect(claim.rows[0].qty).toBe(1);
+    const tooMany = JSON.stringify([{ item_id: ids.item, qty_good: 4 }]);
+    await expect(as("authenticated", ADMIN, () => db.query(`select receive_purchase_order($1, 'k2', $2::jsonb)`, [ids.po, tooMany]))).rejects.toThrow(/más de lo pedido/);
+    const rest = JSON.stringify([{ item_id: ids.item, qty_good: 3 }]);
+    const r3 = await as("authenticated", ADMIN, () => db.query<{ s: string }>(`select receive_purchase_order($1, 'k3', $2::jsonb) s`, [ids.po, rest]));
+    expect(r3.rows[0].s).toBe("recibida");
+    expect(await stockOf("DEMO-01-1")).toBe(before + 9);
+
+    await as("authenticated", INTRUSO, async () => {
+      expect((await db.query(`select * from purchase_orders`)).rows).toHaveLength(0);
+      expect((await db.query(`select * from stock_movements`)).rows).toHaveLength(0);
+      await expect(db.query(`select receive_purchase_order($1, 'k9', '[]'::jsonb)`, [ids.po])).rejects.toThrow(/FORBIDDEN/);
+    });
+    await as("anon", null, async () => {
+      await expect(db.query(`select * from purchase_orders`)).rejects.toThrow(/permission denied/);
+      await expect(db.query(`select * from quality_claims`)).rejects.toThrow(/permission denied/);
+    });
+  });
+});
+
+describe("protección de pedidos (SQL)", () => {
+  it("máximo 3 pedidos impagos abiertos por cliente", async () => {
+    const v = await variantId("DEMO-06-1");
+    const p = (extra = {}) => payload([{ variant_id: v, quantity: 1 }], { customer_email: "acaparador@example.com", customer_phone: "11 5555-0000", ...extra });
+    for (let i = 0; i < 3; i++) await as("anon", null, () => db.query(`select create_order($1::jsonb)`, [p()]));
+    await expect(as("anon", null, () => db.query(`select create_order($1::jsonb)`, [p()]))).rejects.toThrow(/3 pedidos pendientes/);
+    // mismo teléfono con otro email también cuenta
+    await expect(as("anon", null, () => db.query(`select create_order($1::jsonb)`, [p({ customer_email: "otro@example.com", customer_phone: "1155550000" })]))).rejects.toThrow(/3 pedidos pendientes/);
+  });
+
+  it("cancela impagos vencidos y devuelve stock (una sola vez)", async () => {
+    const before = await stockOf("DEMO-06-1");
+    await db.exec(`update orders set created_at = now() - interval '49 hours' where customer_email = 'acaparador@example.com'`);
+    const n = await db.query<{ n: number }>(`select cancel_expired_orders(48) n`);
+    expect(n.rows[0].n).toBe(3);
+    expect(await stockOf("DEMO-06-1")).toBe(before + 3);
+    expect((await db.query<{ n: number }>(`select cancel_expired_orders(48) n`)).rows[0].n).toBe(0);
+    const ev = await db.query<{ actor_email: string }>(
+      `select e.actor_email from order_events e join orders o on o.id = e.order_id where o.customer_email = 'acaparador@example.com' and e.to_value = 'cancelado'`);
+    expect(ev.rows.every((r) => r.actor_email === "sistema")).toBe(true);
+    // con los pedidos cancelados, el cliente puede volver a comprar
+    const v = await variantId("DEMO-06-1");
+    await as("anon", null, () => db.query(`select create_order($1::jsonb)`, [payload([{ variant_id: v, quantity: 1 }], { customer_email: "acaparador@example.com" })]));
+    await expect(as("anon", null, () => db.query(`select cancel_expired_orders(48)`))).rejects.toThrow();
+  });
+});
+
+describe("depósito (SQL)", () => {
+  it("armar exige pago, despachar exige armado y seguimiento; todo con autor", async () => {
+    const v = await variantId("DEMO-06-1");
+    const r = await as("anon", null, () =>
+      db.query<{ r: { public_token: string; number: number } }>(`select create_order($1::jsonb) r`, [
+        payload([{ variant_id: v, quantity: 1 }], {
+          customer_email: "deposito@example.com", customer_phone: "1144440000", shipping_method: "correo", shipping_cost: 950000,
+          address_street: "Calle", address_number: "1", address_city: "Chascomús", address_province: "Buenos Aires", address_postal_code: "7130",
+        }),
+      ]),
+    );
+    const id = (await db.query<{ id: string }>(`select id from orders where number = $1`, [r.rows[0].r.number])).rows[0].id;
+    await as("authenticated", ADMIN, async () => {
+      await expect(db.query(`select admin_mark_packed($1)`, [id])).rejects.toThrow(/no está pagado/);
+      await db.query(`select admin_set_payment_status($1, 'pagado')`, [id]);
+      expect((await db.query<{ n: number }>(`select admin_mark_labels_printed(array[$1]::uuid[]) n`, [id])).rows[0].n).toBe(1);
+      await expect(db.query(`select admin_dispatch_order($1, 'Correo', 'X1')`, [id])).rejects.toThrow(/armar/);
+      await db.query(`select admin_mark_packed($1)`, [id]);
+      await expect(db.query(`select admin_dispatch_order($1, 'Correo', '')`, [id])).rejects.toThrow(/seguimiento/);
+      await db.query(`select admin_dispatch_order($1, 'Correo Argentino', 'CA1AR')`, [id]);
+    });
+    const o = await db.query<{ status: string; packed_by_email: string; tracking_number: string; label_printed_at: string }>(`select * from orders where id = $1`, [id]);
+    expect(o.rows[0]).toMatchObject({ status: "enviado", packed_by_email: "socio1@example.com", tracking_number: "CA1AR" });
+    expect(o.rows[0].label_printed_at).toBeTruthy();
+    const pub = await as("anon", null, () => db.query<{ r: { tracking_number: string } }>(`select get_public_order($1::uuid) r`, [r.rows[0].r.public_token]));
+    expect(pub.rows[0].r.tracking_number).toBe("CA1AR");
+    await expect(as("authenticated", INTRUSO, () => db.query(`select admin_mark_packed($1)`, [id]))).rejects.toThrow(/FORBIDDEN/);
+  });
+});

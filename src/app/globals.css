@@ -1,0 +1,290 @@
+@import "tailwindcss";
+
+/*
+ * Sistema visual: minimalista, cálido y preciso.
+ * Tipografía del sistema: SF Pro en dispositivos Apple, Segoe UI en Windows,
+ * Roboto en Android. Sin descarga de fuentes.
+ * Todos los pares texto/fondo cumplen contraste WCAG AA.
+ */
+@theme {
+  /* La Faustina · talabartería de autor: crudo, cuero, carbón tostado y un acento dorado. */
+  /* Fondos */
+  --color-crudo: #f3ece0; /* papel crudo (fondo de página) */
+  --color-crudo-100: #fbf7f0; /* superficies */
+  --color-crudo-200: #e9dfcf; /* placeholders, secciones */
+  --color-crudo-300: #d9cbb4; /* bordes cálidos */
+
+  /* Texto */
+  --color-carbon: #231a14; /* carbón tostado */
+  --color-carbon-700: #44382e;
+  --color-carbon-500: #6d5f52; /* 5.2:1 sobre crudo */
+
+  /* Marca */
+  --color-cuero: #54382a; /* EL marrón de La Faustina (único en todo el sitio) */
+  --color-cuero-700: #54382a;
+  --color-cuero-800: #54382a;
+  --color-cuero-900: #54382a;
+  --color-negro: #000000; /* fondo de las páginas de la tienda */
+  --color-marron: #54382a; /* fondo del checkout y del pedido (mismo marrón que cuero) */
+  --color-negro-800: #000000; /* pie de página */
+  --color-suela: #54382a; /* mismo marrón de la marca */
+  --color-alazan: #b0683a; /* marrón del pelaje alazán */
+  --color-caramelo: #c9935f; /* marrón claro para textos sobre fotos */
+  --color-tierra: #e4d5bd;
+  --color-mimosa: #d9b44a; /* acento: solo sobre fondos oscuros */
+  --color-punzo: #9b2c22;
+  --color-campo: #4a5a3c;
+
+  /* Tipografía de Apple (SF Pro) en sus dispositivos; Segoe UI / Roboto en el resto. */
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, sans-serif;
+  --font-display:
+    -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, sans-serif;
+  --font-marca: var(--font-display);
+
+  --ease-apple: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --animate-fade-up: fade-up 0.7s var(--ease-apple) both;
+  --animate-fade-in: fade-in 0.25s var(--ease-apple) both;
+  --animate-slide-in-right: slide-in-right 0.35s var(--ease-apple) both;
+
+  @keyframes fade-up {
+    from {
+      opacity: 0;
+      transform: translateY(16px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes slide-in-right {
+    from {
+      transform: translateX(100%);
+    }
+    to {
+      transform: none;
+    }
+  }
+}
+
+html {
+  color-scheme: light;
+  -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--color-crudo);
+  color: var(--color-carbon);
+  font-feature-settings: "kern";
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+/* Rótulo de oficio: versalitas espaciadas, como en una etiqueta de almacén. */
+.rotulo {
+  font-family: var(--font-sans);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+/* Fondo de cuero (solo en el encabezado): textura real con un velo oscuro encima para que el texto se lea. */
+.fondo-cuero {
+  background-color: var(--color-cuero-900);
+  background-image: linear-gradient(rgb(22 13 7 / 0.5), rgb(22 13 7 / 0.5)), url("/textura-cuero.jpg");
+  background-size: auto, 640px 640px;
+}
+
+/* Letras rellenas con la textura de cuero. */
+.letras-cuero {
+  background-image: url("/textura-cuero.jpg");
+  background-size: 320px 320px;
+  background-position: center;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  text-shadow: none;
+  filter: brightness(1.55) contrast(1.1) drop-shadow(0 2px 10px rgb(0 0 0 / 0.45));
+}
+
+/* Difuminado de fotos hacia el fondo de cuero (sin bordes marcados). */
+.difuminar-abajo {
+  -webkit-mask-image: linear-gradient(to bottom, #000 85%, transparent);
+  mask-image: linear-gradient(to bottom, #000 85%, transparent);
+}
+.difuminar-bordes {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 22%, #000 78%, transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 22%, #000 78%, transparent);
+}
+
+/* Filete doble, como en las etiquetas impresas antiguas. */
+.filete {
+  border-top: 1px solid currentColor;
+  box-shadow: 0 3px 0 -2px currentColor;
+}
+
+/* Grano de papel muy sutil en el fondo. */
+body {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.35 0 0 0 0 0.25 0 0 0 0 0.15 0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+p {
+  text-wrap: pretty;
+}
+
+/* Aparición sutil al entrar en pantalla (solo navegadores con scroll-driven animations). */
+/* Solo desplazamiento (sin transparencia) para no afectar el contraste mientras anima. */
+@keyframes rise {
+  from {
+    transform: translateY(28px);
+  }
+  to {
+    transform: none;
+  }
+}
+@supports (animation-timeline: view()) {
+  .reveal {
+    animation: rise linear both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 35%;
+  }
+}
+
+/* Encabezado: arriba lleva el cuero; al bajar, el cuero y los textos del menú se van
+   y quedan flotando solo el logo y los íconos (menú, búsqueda, carrito). */
+.encabezado::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-color: var(--color-cuero-900);
+  background-image: linear-gradient(rgb(22 13 7 / 0.5), rgb(22 13 7 / 0.5)), url("/textura-cuero.jpg");
+  background-size: auto, 640px 640px;
+}
+@keyframes encabezado-sin-fondo { to { opacity: 0; } }
+@keyframes encabezado-ocultar { to { opacity: 0; visibility: hidden; } }
+@keyframes encabezado-sombra { to { filter: drop-shadow(0 1px 6px rgb(0 0 0 / 0.6)); } }
+@supports (animation-timeline: scroll()) {
+  .encabezado::before,
+  .encabezado .se-oculta,
+  .encabezado .flota {
+    animation-timing-function: linear;
+    animation-fill-mode: both;
+    animation-timeline: scroll(root);
+    animation-range: 0 120px;
+  }
+  .encabezado::before { animation-name: encabezado-sin-fondo; }
+  .encabezado .se-oculta { animation-name: encabezado-ocultar; }
+  .encabezado .flota { animation-name: encabezado-sombra; }
+}
+
+/* La tienda va sobre negro (el panel de gestión mantiene el fondo claro). */
+html:has(main.tienda),
+body:has(main.tienda) {
+  background: var(--color-negro);
+  background-image: none;
+}
+
+/* Checkout y página del pedido: todo el fondo en el marrón de la marca. */
+html:has(.pagina-pago),
+body:has(.pagina-pago),
+main.tienda:has(.pagina-pago) {
+  background: var(--color-marron);
+}
+main.tienda:has(.pagina-pago) {
+  /* El rojo de errores, aclarado para que se lea sobre el marrón. */
+  --color-punzo: #ffb3a6;
+  /* El verde de "pagado", aclarado por lo mismo. */
+  --color-campo: #c4e3a8;
+}
+body:has(.pagina-pago) footer {
+  background-color: var(--color-marron);
+}
+main.tienda:has(.pagina-pago) .bg-negro,
+main.tienda:has(.pagina-pago) .bg-negro\/90,
+main.tienda:has(.pagina-pago) .bg-negro\/95 {
+  background-color: var(--color-marron);
+}
+
+/* Inicio de una sola pantalla: sin pie de página ni desplazamiento. */
+body:has(.solo-portada) {
+  overflow: hidden;
+}
+body:has(.solo-portada) main {
+  padding-bottom: 0;
+}
+body:has(.solo-portada) footer {
+  display: none;
+}
+
+/* Portada con desplazamiento: al bajar, el texto acompaña un poco y la foto se mueve más lento.
+   Pasados ~600 px se queda quieto. Solo en navegadores con animaciones ligadas al scroll. */
+@keyframes acompanar {
+  to { transform: translateY(150px); opacity: 0.85; }
+}
+@keyframes foto-lenta {
+  from { transform: scale(1.12) translateY(0); }
+  to { transform: scale(1.12) translateY(70px); }
+}
+@supports (animation-timeline: scroll()) {
+  .acompana {
+    animation: acompanar linear both;
+    animation-timeline: scroll(root);
+    animation-range: 0 600px;
+  }
+  .foto-lenta {
+    animation: foto-lenta linear both;
+    animation-timeline: scroll(root);
+    animation-range: 0 900px;
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-cuero);
+  outline-offset: 3px;
+}
+
+/* Ocultar barras de scroll en carruseles horizontales sin perder el desplazamiento. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .reveal,
+  .acompana,
+  .foto-lenta,
+  .encabezado::before,
+  .encabezado .se-oculta,
+  .encabezado .flota {
+    animation: none !important;
+  }
+}

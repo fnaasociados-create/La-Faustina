@@ -1,0 +1,45 @@
+import Link from "next/link";
+import { getAdminRepo } from "@/lib/data";
+import { requireAdmin } from "@/lib/auth";
+import { OrdersTable } from "@/components/admin/orders-table";
+import { PageHeader } from "@/components/admin/page-header";
+import { ToPack } from "@/components/admin/to-pack";
+
+export default async function AdminHome() {
+  const admin = await requireAdmin();
+  const repo = await getAdminRepo();
+  const [stats, settings, queue] = await Promise.all([repo.dashboard(), repo.getSettings(), repo.listFulfillmentQueue()]);
+  const cards = [
+    { label: "Pedidos nuevos", value: stats.orders_new, href: "/admin/pedidos?estado=nuevo", alert: stats.orders_new > 0 },
+    { label: "Pagos a verificar", value: stats.orders_payment_pending, href: "/admin/pedidos?pago=pendiente", alert: stats.orders_payment_pending > 0 },
+    { label: "Variantes sin stock", value: stats.variants_out_of_stock, href: "/admin/stock?filtro=sin-stock", alert: stats.variants_out_of_stock > 0 },
+    { label: "Productos publicados", value: stats.products_active, href: "/admin/productos", alert: false },
+  ];
+  const missingTransfer = !settings.transfer_cbu && !settings.transfer_alias;
+
+  return (
+    <>
+      <PageHeader title={`Hola, ${admin.display_name.split(" ")[0]}`} description="Resumen de la tienda." />
+      {missingTransfer && (
+        <div className="mb-6 rounded-lg border border-suela/40 bg-suela/10 p-4 text-sm">
+          <strong>Falta cargar los datos de transferencia.</strong> Los clientes verán un aviso genérico hasta que los completes en{" "}
+          <Link href="/admin/configuracion" className="font-semibold text-cuero underline">Configuración</Link>.
+        </div>
+      )}
+      <div className="mb-8"><ToPack queue={queue} /></div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {cards.map((c) => (
+          <Link key={c.label} href={c.href} className="rounded-lg border border-carbon/10 bg-white p-5 transition hover:border-cuero/40">
+            <p className="text-xs uppercase tracking-wide text-carbon-500">{c.label}</p>
+            <p className={`mt-2 font-display font-semibold text-4xl ${c.alert ? "text-cuero" : "text-carbon"}`}>{c.value}</p>
+          </Link>
+        ))}
+      </div>
+      <div className="mb-3 mt-10 flex items-center justify-between">
+        <h2 className="font-display font-semibold text-2xl">Últimos pedidos</h2>
+        <Link href="/admin/pedidos" className="text-sm font-semibold text-cuero hover:underline">Ver todos →</Link>
+      </div>
+      <OrdersTable orders={stats.recent_orders} />
+    </>
+  );
+}

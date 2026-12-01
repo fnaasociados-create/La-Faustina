@@ -1,0 +1,169 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createDemoRepos } from "@/lib/data/demo/repo";
+import type { CreateOrderInput } from "@/lib/data/types";
+type CheckoutInput = CreateOrderInput;
+
+let dir: string;
+let repos: ReturnType<typeof createDemoRepos>;
+
+const order = (items: CheckoutInput["items"], extra: Partial<CheckoutInput> = {}): CheckoutInput => ({
+  customer_name: "Cliente Prueba",
+  customer_email: "Cliente@Example.com",
+  customer_phone: "2223000000",
+  customer_dni: null,
+  shipping_method: "retiro",
+  payment_method: "transferencia",
+  shipping_cost: 0,
+  shipping_service: null,
+  address_street: null, address_number: null, address_apartment: null,
+  address_city: null, address_province: null, address_postal_code: null,
+  notes: null,
+  accept_terms: true,
+  items,
+  ...extra,
+});
+
+beforeEach(async () => {
+  dir = await mkdtemp(path.join(tmpdir(), "tc-demo-"));
+  repos = createDemoRepos({ dir, getActorEmail: async () => "socio1@demo.local" });
+});
+afterEach(() => rm(dir, { recursive: true, force: true }));
+
+describe("catálogo demo", () => {
+  it("lista las 5 categorías reales", async () => {
+    const cats = await repos.store.listCategories();
+    expect(cats.map((c) => c.name)).toEqual(["Mates", "Materas", "Yerberas", "Cuchillos", "Artículos de cuero"]);
+  });
+
+  it("todos los productos semilla son DEMO", async () => {
+    const all = await repos.store.listProducts({});
+    expect(all.length).toBe(10);
+    expect(all.every((p) => p.is_demo && p.name.startsWith("DEMO"))).toBe(true);
+  });
+
+  it("busca sin tildes y filtra por categoría", async () => {
+    expect((await repos.store.listProducts({ q: "cuchíllo" })).length).toBe(2);
+    expect((await repos.store.listProducts({ categorySlug: "mates" })).length).toBe(2);
+    expect((await repos.store.listProducts({ q: "inexistente" })).length).toBe(0);
+  });
+
+  it("ordena por precio", async () => {
+    const asc = await repos.store.listProducts({ sort: "precio-asc" });
+    const prices = asc.map((p) => p.min_price!);
+    expect(prices).toEqual([...prices].sort((a, b) => a - b));
+  });
+
+  it("oculta productos de categorías ocultas", async () => {
+    const cats = await repos.admin.listCategories();
+    const mates = cats.find((c) => c.slug === "mates")!;
+    await repos.admin.updateCategory(mates.id, { ...mates, active: false });
+    expect((await repos.store.listProducts({})).length).toBe(8);
+    expect(await repos.store.getProductBySlug("demo-mate-calabaza")).toBeNull();
+  });
+});
+
+describe("pedidos demo", () => {
+  it("crea un pedido, recalcula precios y reserva stock", async () => {
+    const { number, public_token } = await repos.store.createOrder(order([{ variant_id: "var-01-1", quantity: 2 }, { variant_id: "var-01-1", quantity: 1 }]));
+    expect(number).toBe(1001);
+    const pub = await repos.store.getPublicOrder(public_token);
+    expect(pub!.total).toBe(3 * 1000000);
+    expect(pub!.payment_status).toBe("pendiente");
+    expect(pub!.items).toHaveLength(1);
+    const p = await repos.store.getProductBySlug("demo-mate-calabaza");
+    expect(p!.variants.find((v) => v.id === "var-01-1")!.stock).toBe(5);
+  });
+
+  it("rechaza stock insuficiente sin modificar nada", async () => {
+    await expect(repos.store.createOrder(order([{ variant_id: "var-01-1", quantity: 1 }, { variant_id: "var-01-2", quantity: 99 }])))
+      .rejects.toMatchObject({ code: "INSUFFICIENT_STOCK" });
+    const p = await repos.store.getProductBySlug("demo-mate-calabaza");
+    expect(p!.variants.find((v) => v.id === "var-01-1")!.stock).toBe(8);
+    expect(await repos.admin.listOrders({})).toHaveLength(0);
+  });
+
+  it("rechaza variantes inexistentes u ocultas", async () => {
+    await expect(repos.store.createOrder(order([{ variant_id: "nope", quantity: 1 }]))).rejects.toMatchObject({ code: "VARIANT_UNAVAILABLE" });
+    const prod = await repos.admin.getProduct("prod-01");
+    await repos.admin.updateProduct("prod-01", { ...prod!, active: false });
+    await expect(repos.store.createOrder(order([{ variant_id: "var-01-1", quantity: 1 }]))).rejects.toMatchObject({ code: "VARIANT_UNAVAILABLE" });
+  });
+
+  it("envío por Correo suma el costo cotizado al total", async () => {
+    const { public_token } = await repos.store.createOrder(order([{ variant_id: "var-03-2", quantity: 1 }], {
+      shipping_method: "correo", shipping_cost: 1050000, shipping_service: "Correo Argentino · Clásico a domicilio",
+      address_street: "Calle", address_number: "1", address_city: "Brandsen", address_province: "Buenos Aires", address_postal_code: "1980",
+    }));
+    const o = (await repos.store.getPublicOrder(public_token))!;
+    expect(o.shipping_cost).toBe(1050000);
+    expect(o.total).toBe(4000000 + 1050000);
+  });
+
+  it("envío gratis desde el monto de configuración (aunque el pedido traiga un costo)", async () => {
+    const { public_token } = await repos.store.createOrder(order([{ variant_id: "var-03-1", quantity: 3 }], {
+      shipping_method: "correo", shipping_cost: 1050000, shipping_service: null,
+      address_street: "Calle", address_number: "1", address_city: "Brandsen", address_province: "Buenos Aires", address_postal_code: "1980",
+    }));
+    const o = (await repos.store.getPublicOrder(public_token))!;
+    expect(o.subtotal).toBe(12000000);
+    expect(o.shipping_cost).toBe(0);
+    expect(o.total).toBe(12000000);
+  });
+
+  it("Mercado Pago: marca pagado una sola vez y rechaza montos menores", async () => {
+    const { public_token } = await repos.store.createOrder(order([{ variant_id: "var-05-1", quantity: 1 }], { payment_method: "mercadopago" }));
+    expect(await repos.store.serverMarkPaidMP(public_token, "123", 100)).toBe("monto");
+    expect(await repos.store.serverMarkPaidMP(public_token, "124", 1200000)).toBe("ok");
+    expect(await repos.store.serverMarkPaidMP(public_token, "124", 1200000)).toBe("ya_pagado");
+    const o = (await repos.store.serverGetOrder(public_token))!;
+    expect(o.payment_status).toBe("pagado");
+    expect(o.mp_payment_id).toBe("124");
+    expect(o.items[0].weight_g).toBe(500);
+  });
+
+  it("cancelar devuelve el stock, registra al socio y es definitivo", async () => {
+    await repos.store.createOrder(order([{ variant_id: "var-07-2", quantity: 1 }]));
+    const [o] = await repos.admin.listOrders({});
+    let p = await repos.admin.getProduct("prod-07");
+    expect(p!.variants.find((v) => v.id === "var-07-2")!.stock).toBe(0);
+
+    await repos.admin.updateOrderStatus(o.id, "cancelado", "cliente desistió");
+    p = await repos.admin.getProduct("prod-07");
+    expect(p!.variants.find((v) => v.id === "var-07-2")!.stock).toBe(1);
+
+    const detail = await repos.admin.getOrder(o.id);
+    expect(detail!.events.at(-1)).toMatchObject({ type: "estado", to_value: "cancelado", actor_email: "socio1@demo.local" });
+    await expect(repos.admin.updateOrderStatus(o.id, "confirmado", null)).rejects.toMatchObject({ code: "INVALID_TRANSITION" });
+    await expect(repos.admin.setPaymentStatus(o.id, "pagado", null)).rejects.toMatchObject({ code: "INVALID_TRANSITION" });
+  });
+
+  it("marca pago manualmente con registro", async () => {
+    await repos.store.createOrder(order([{ variant_id: "var-05-1", quantity: 1 }]));
+    const [o] = await repos.admin.listOrders({});
+    await repos.admin.setPaymentStatus(o.id, "pagado", "op 123");
+    const d = await repos.admin.getOrder(o.id);
+    expect(d!.payment_status).toBe("pagado");
+    expect(d!.events.map((e) => e.type)).toEqual(["creado", "pago"]);
+  });
+
+  it("borra los productos DEMO conservando los pedidos", async () => {
+    await repos.store.createOrder(order([{ variant_id: "var-05-1", quantity: 1 }]));
+    expect(await repos.admin.deleteDemoProducts()).toBe(10);
+    expect(await repos.store.listProducts({})).toHaveLength(0);
+    const [o] = await repos.admin.listOrders({});
+    const d = await repos.admin.getOrder(o.id);
+    expect(d!.items[0].product_name).toBe("DEMO Yerbera forrada en cuero");
+    expect(d!.items[0].product_id).toBeNull();
+  });
+
+  it("pedidos concurrentes no venden de más", async () => {
+    // var-07-2 tiene stock 1: de 5 pedidos simultáneos solo uno puede salir.
+    const results = await Promise.allSettled(
+      Array.from({ length: 5 }, () => repos.store.createOrder(order([{ variant_id: "var-07-2", quantity: 1 }]))),
+    );
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  });
+});

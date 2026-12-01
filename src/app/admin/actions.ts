@@ -1,0 +1,677 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect, unstable_rethrow } from "next/navigation";
+import { getAdminRepo, getAuth } from "@/lib/data";
+import { requireAdmin } from "@/lib/auth";
+import { StoreError } from "@/lib/data/types";
+import { parsePriceToCents } from "@/lib/format";
+import {
+  categorySchema,
+  claimSchema,
+  purchaseItemSchema,
+  purchaseOrderSchema,
+  offerSchema,
+  productSchema,
+  settingsSchema,
+  supplierSchema,
+  variantSchema,
+} from "@/lib/validation";
+import { ORDER_STATUSES, PAYMENT_STATUSES, type OrderStatus, type PaymentStatus } from "@/lib/types";
+import type { ZodError } from "zod";
+import { clientIp, hit, reset } from "@/lib/rate-limit";
+import { assertRealImage } from "@/lib/image-check";
+import { importShipmentFor } from "@/lib/checkout-flow";
+
+export type ActionState = { ok?: string; error?: string; at?: number; email?: string };
+
+const str = (fd: FormData, k: string) => String(fd.get(k) ?? "");
+const bool = (fd: FormData, k: string) => fd.get(k) === "on" || fd.get(k) === "true";
+
+function zodMessage(e: ZodError) {
+  return e.issues.map((i) => i.message).join(" ");
+}
+
+/** Ejecuta una acción administrativa: verifica sesión, captura errores y revalida la tienda. */
+async function run(fn: () => Promise<string | void>): Promise<ActionState> {
+  await requireAdmin();
+  try {
+    const ok = (await fn()) ?? "Cambios guardados.";
+    revalidatePath("/", "layout");
+    return { ok, at: Date.now() };
+  } catch (err) {
+    unstable_rethrow(err);
+    if (err instanceof StoreError) return { error: err.message, at: Date.now() };
+    if (err instanceof Error && err.message.startsWith("VALIDATION:")) return { error: err.message.slice(11), at: Date.now() };
+    console.error("[admin]", err);
+    return { error: "Ocurrió un error inesperado. Intentá nuevamente.", at: Date.now() };
+  }
+}
+
+function invalid(message: string): never {
+  throw new Error(`VALIDATION:${message}`);
+}
+
+// ---------- sesión ----------
+
+export async function loginAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const email = str(fd, "email");
+  const password = str(fd, "password");
+  if (!email || !password) return { error: "Completá email y contraseña.", email };
+  const key = `login:${await clientIp()}:${email.trim().toLowerCase()}`;
+  const ipKey = `login-ip:${await clientIp()}`;
+  const limited = hit(ipKey, 30, 15 * 60_000);
+  const attempt = hit(key, 5, 15 * 60_000);
+  if (!limited.ok || !attempt.ok) {
+    const wait = Math.ceil(Math.max(limited.retryInSec, attempt.retryInSec) / 60);
+    return { error: `Demasiados intentos. Probá de nuevo en ${wait} minuto${wait === 1 ? "" : "s"}.`, email };
+  }
+  const res = await getAuth().signIn(email, password);
+  if (!res.ok) return { error: res.error, email };
+  reset(key);
+  // Segundo paso: código de la app del celular (o vincularla la primera vez).
+  redirect((await getAuth().mfaState()) === "ok" ? "/admin" : "/admin/verificar");
+}
+
+export async function mfaVerifyAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const code = str(fd, "code").replace(/\s/g, "");
+  const factorId = str(fd, "factor_id").trim() || undefined;
+  if (!/^\d{6}$/.test(code)) return { error: "El código tiene 6 números." };
+  const ip = await clientIp();
+  const limited = hit(`mfa:${ip}`, 8, 15 * 60_000);
+  if (!limited.ok) {
+    const wait = Math.ceil(limited.retryInSec / 60);
+    return { error: `Demasiados intentos. Probá de nuevo en ${wait} minuto${wait === 1 ? "" : "s"}.` };
+  }
+  const state = await getAuth().mfaState();
+  if (state === "sin_sesion") redirect("/admin/login");
+  const res = await getAuth().mfaVerify(code, factorId);
+  if (!res.ok) return { error: res.error };
+  reset(`mfa:${ip}`);
+  redirect("/admin");
+}
+
+export async function logoutAction() {
+  await getAuth().signOut();
+  redirect("/admin/login");
+}
+
+// ---------- productos ----------
+
+function parseProduct(fd: FormData) {
+  const parsed = productSchema.safeParse({
+    name: str(fd, "name"),
+    slug: str(fd, "slug"),
+    description: str(fd, "description"),
+    category_id: str(fd, "category_id"),
+    active: bool(fd, "active"),
+    featured: bool(fd, "featured"),
+  });
+  if (!parsed.success) invalid(zodMessage(parsed.error));
+  return parsed.data;
+}
+
+export async function createProductAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  let id: string | null = null;
+  const res = await run(async () => {
+    const product = await (await getAdminRepo()).createProduct(parseProduct(fd));
+    id = product.id;
+  });
+  if (id) redirect(`/admin/productos/${id}?creado=1`);
+  return res;
+}
+
+export async function updateProductAction(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    await (await getAdminRepo()).updateProduct(id, parseProduct(fd));
+  });
+}
+
+export async function deleteProductAction(id: string): Promise<ActionState> {
+  const res = await run(async () => {
+    await (await getAdminRepo()).deleteProduct(id);
+  });
+  if (res.ok) redirect("/admin/productos?eliminado=1");
+  return res;
+}
+
+export async function deleteDemoProductsAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    if (str(fd, "confirm") !== "ELIMINAR") invalid("Escribí ELIMINAR para confirmar.");
+    const n = await (await getAdminRepo()).deleteDemoProducts();
+    return n ? `Se eliminaron ${n} productos DEMO.` : "No había productos DEMO.";
+  });
+}
+
+// ---------- variantes ----------
+
+function parseVariant(fd: FormData) {
+  const price = parsePriceToCents(str(fd, "price"));
+  if (price === null) invalid("Precio inválido. Ejemplo: 12500 o 12.500,50");
+  const compareRaw = str(fd, "compare_at_price").trim();
+  const compare = compareRaw ? parsePriceToCents(compareRaw) : null;
+  if (compareRaw && compare === null) invalid("Precio anterior inválido.");
+  const stock = Number(str(fd, "stock"));
+  /** "" -> null; número -> entero (redondeado); otra cosa -> NaN (lo rechaza zod). */
+  const size = (k: string) => {
+    const raw = str(fd, k).trim().replace(",", ".");
+    if (!raw) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? Math.round(n) : NaN;
+  };
+  const kg = str(fd, "weight_kg").trim().replace(",", ".");
+  const parsed = variantSchema.safeParse({
+    name: str(fd, "name"),
+    sku: str(fd, "sku"),
+    price,
+    compare_at_price: compare,
+    stock: Number.isInteger(stock) ? stock : NaN,
+    active: bool(fd, "active"),
+    // El peso se carga en kilos (ej. 0,45) y se guarda en gramos.
+    weight_g: kg ? (Number.isFinite(Number(kg)) ? Math.round(Number(kg) * 1000) : NaN) : null,
+    length_cm: size("length_cm"),
+    width_cm: size("width_cm"),
+    height_cm: size("height_cm"),
+  });
+  if (!parsed.success) invalid(zodMessage(parsed.error));
+  return parsed.data;
+}
+
+export async function createVariantAction(productId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    await (await getAdminRepo()).createVariant(productId, parseVariant(fd));
+    return "Variante agregada.";
+  });
+}
+
+export async function updateVariantAction(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    await (await getAdminRepo()).updateVariant(id, parseVariant(fd));
+  });
+}
+
+export async function deleteVariantAction(id: string): Promise<ActionState> {
+  return run(async () => {
+    await (await getAdminRepo()).deleteVariant(id);
+    return "Variante eliminada.";
+  });
+}
+
+export async function bulkStockAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const ids = fd.getAll("variant_id").map(String);
+    const updates = ids.map((id) => {
+      const price = parsePriceToCents(str(fd, `price_${id}`));
+      const stock = Number(str(fd, `stock_${id}`));
+      if (price === null) invalid("Hay un precio inválido.");
+      if (!Number.isInteger(stock) || stock < 0) invalid("Hay un stock inválido (debe ser un entero ≥ 0).");
+      const changed = str(fd, `orig_${id}`) !== `${price}|${stock}`;
+      return changed ? { variant_id: id, price, stock } : null;
+    });
+    const changed = updates.filter((u) => u !== null);
+    if (!changed.length) return "No había cambios para guardar.";
+    await (await getAdminRepo()).bulkUpdateStock(changed);
+    return `Se actualizaron ${changed.length} variantes.`;
+  });
+}
+
+// ---------- imágenes ----------
+
+export async function uploadImageAction(productId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const file = fd.get("image");
+    if (!(file instanceof File) || file.size === 0) invalid("Elegí una imagen.");
+    if (file.size > 5 * 1024 * 1024) invalid("La imagen supera los 5 MB.");
+    await assertRealImage(file);
+    await (await getAdminRepo()).addImage(productId, file, str(fd, "alt").slice(0, 200));
+    return "Imagen subida.";
+  });
+}
+
+export async function deleteImageAction(id: string): Promise<ActionState> {
+  return run(async () => {
+    await (await getAdminRepo()).deleteImage(id);
+    return "Imagen eliminada.";
+  });
+}
+
+// ---------- categorías ----------
+
+function parseCategory(fd: FormData) {
+  const parsed = categorySchema.safeParse({
+    name: str(fd, "name"),
+    slug: str(fd, "slug"),
+    description: str(fd, "description"),
+    sort_order: Number(str(fd, "sort_order") || 0),
+    active: bool(fd, "active"),
+  });
+  if (!parsed.success) invalid(zodMessage(parsed.error));
+  return parsed.data;
+}
+
+export async function createCategoryAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    await (await getAdminRepo()).createCategory(parseCategory(fd));
+    return "Categoría creada.";
+  });
+}
+
+export async function updateCategoryAction(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    await (await getAdminRepo()).updateCategory(id, parseCategory(fd));
+  });
+}
+
+// ---------- pedidos ----------
+
+export async function orderStatusAction(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const status = str(fd, "status") as OrderStatus;
+    if (!ORDER_STATUSES.includes(status)) invalid("Estado inválido.");
+    if (status === "cancelado" && str(fd, "confirm_cancel") !== "on") {
+      invalid("Para cancelar, marcá la casilla de confirmación (el stock se devuelve).");
+    }
+    await (await getAdminRepo()).updateOrderStatus(id, status, str(fd, "note").trim().slice(0, 500) || null);
+    return "Estado del pedido actualizado.";
+  });
+}
+
+export async function paymentStatusAction(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const status = str(fd, "payment_status") as PaymentStatus;
+    if (!PAYMENT_STATUSES.includes(status)) invalid("Estado de pago inválido.");
+    if (status === "pagado" && str(fd, "confirm_paid") !== "on") {
+      invalid("Confirmá que verificaste la acreditación en la cuenta bancaria.");
+    }
+    const repo = await getAdminRepo();
+    await repo.setPaymentStatus(id, status, str(fd, "note").trim().slice(0, 500) || null);
+    if (status === "pagado") {
+      // Transferencia verificada: se carga el envío en MiCorreo (queda en Pendientes para imprimir la etiqueta).
+      const order = await repo.getOrder(id);
+      if (order?.shipping_method === "correo") {
+        await importShipmentFor(order.public_token);
+        return "Pago confirmado. Revisá en el historial si el envío quedó cargado en MiCorreo.";
+      }
+    }
+    return "Estado de pago actualizado.";
+  });
+}
+
+export async function orderNoteAction(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const note = str(fd, "note").trim();
+    if (!note) invalid("Escribí una nota.");
+    await (await getAdminRepo()).addOrderNote(id, note.slice(0, 1000));
+    return "Nota agregada.";
+  });
+}
+
+// ---------- configuración ----------
+
+export async function saveSettingsAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const raw = Object.fromEntries(
+      [...fd.entries()].filter(([k]) => !k.startsWith("$")).map(([k, v]) => [k, String(v)]),
+    );
+    raw.transfer_cbu = (raw.transfer_cbu ?? "").replace(/\D/g, "");
+    const parsed = settingsSchema.safeParse(raw);
+    if (!parsed.success) invalid(zodMessage(parsed.error));
+    await (await getAdminRepo()).saveSettings(parsed.data);
+    return "Configuración guardada.";
+  });
+}
+
+// ---------- proveedores ----------
+
+/** "" -> null; texto numérico -> entero; otra cosa -> NaN (lo rechaza zod). */
+function optInt(fd: FormData, k: string): number | null {
+  const raw = str(fd, k).trim();
+  if (!raw) return null;
+  const n = Number(raw);
+  return Number.isInteger(n) ? n : NaN;
+}
+
+function parseSupplier(fd: FormData) {
+  const shippingRaw = str(fd, "shipping_cost").trim();
+  const shipping = shippingRaw ? parsePriceToCents(shippingRaw) : null;
+  if (shippingRaw && shipping === null) invalid("Costo de envío inválido.");
+  const parsed = supplierSchema.safeParse({
+    name: str(fd, "name"),
+    kind: str(fd, "kind") || "proveedor",
+    shipping_cost: shipping,
+    commercial_terms: str(fd, "commercial_terms"),
+    warranty: str(fd, "warranty"),
+    contact_name: str(fd, "contact_name"),
+    whatsapp: str(fd, "whatsapp"),
+    email: str(fd, "email").trim(),
+    city: str(fd, "city"),
+    province: str(fd, "province"),
+    cuit: str(fd, "cuit"),
+    payment_terms: str(fd, "payment_terms"),
+    lead_time_days: optInt(fd, "lead_time_days"),
+    min_order: str(fd, "min_order"),
+    rating: optInt(fd, "rating"),
+    notes: str(fd, "notes"),
+    active: bool(fd, "active"),
+  });
+  if (!parsed.success) invalid(zodMessage(parsed.error));
+  return parsed.data;
+}
+
+export async function createSupplierAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  let id: string | null = null;
+  const res = await run(async () => {
+    id = (await (await getAdminRepo()).createSupplier(parseSupplier(fd))).id;
+  });
+  if (id) redirect(`/admin/proveedores/${id}?creado=1`);
+  return res;
+}
+
+export async function updateSupplierAction(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    await (await getAdminRepo()).updateSupplier(id, parseSupplier(fd));
+  });
+}
+
+export async function deleteSupplierAction(id: string): Promise<ActionState> {
+  const res = await run(async () => {
+    await (await getAdminRepo()).deleteSupplier(id);
+  });
+  if (res.ok) redirect("/admin/proveedores?eliminado=1");
+  return res;
+}
+
+function parseOffer(fd: FormData) {
+  const cost = parsePriceToCents(str(fd, "cost"));
+  if (cost === null) invalid("Costo inválido. Ejemplo: 8500 o 8.500,50");
+  const parsed = offerSchema.safeParse({
+    supplier_id: str(fd, "supplier_id"),
+    variant_id: str(fd, "variant_id"),
+    supplier_sku: str(fd, "supplier_sku"),
+    description: str(fd, "description"),
+    cost,
+    min_qty: optInt(fd, "min_qty"),
+    quality: optInt(fd, "quality"),
+    lead_time_days: optInt(fd, "lead_time_days"),
+    notes: str(fd, "notes"),
+    finish: str(fd, "finish"),
+    material: str(fd, "material"),
+    active: bool(fd, "active"),
+  });
+  if (!parsed.success) invalid(zodMessage(parsed.error));
+  if (!parsed.data.variant_id && !parsed.data.description) {
+    invalid("Vinculá la oferta a un producto o escribí una descripción.");
+  }
+  return parsed.data;
+}
+
+export async function createOfferAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    await (await getAdminRepo()).createOffer(parseOffer(fd));
+    return "Oferta agregada.";
+  });
+}
+
+export async function updateOfferAction(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    await (await getAdminRepo()).updateOffer(id, parseOffer(fd));
+  });
+}
+
+export async function deleteOfferAction(id: string): Promise<ActionState> {
+  return run(async () => {
+    await (await getAdminRepo()).deleteOffer(id);
+    return "Oferta eliminada.";
+  });
+}
+
+// ---------- vincular ofertas con el catálogo ----------
+
+async function findOffer(offerId: string) {
+  const offer = (await (await getAdminRepo()).listOffers()).find((o) => o.id === offerId);
+  if (!offer) throw new StoreError("NOT_FOUND", "Oferta inexistente.");
+  return offer;
+}
+
+function offerToInput(o: Awaited<ReturnType<typeof findOffer>>, variantId: string | null) {
+  return {
+    supplier_id: o.supplier_id, variant_id: variantId, supplier_sku: o.supplier_sku, description: o.description,
+    cost: o.cost, min_qty: o.min_qty, quality: o.quality, lead_time_days: o.lead_time_days, notes: o.notes,
+    finish: o.finish, material: o.material, active: o.active,
+  };
+}
+
+export async function linkOfferAction(offerId: string, variantId: string): Promise<ActionState> {
+  return run(async () => {
+    const offer = await findOffer(offerId);
+    await (await getAdminRepo()).updateOffer(offerId, offerToInput(offer, variantId));
+    return "Oferta vinculada al producto.";
+  });
+}
+
+/** Crea un producto OCULTO en la tienda a partir de una oferta sin vincular, y los vincula. */
+export async function draftProductFromOfferAction(offerId: string): Promise<ActionState> {
+  return run(async () => {
+    const repo = await getAdminRepo();
+    const offer = await findOffer(offerId);
+    const name = (offer.description || `Producto de ${offer.supplier_name}`).slice(0, 140);
+    const product = await repo.createProduct({ name, slug: "", description: "", category_id: null, active: false, featured: false });
+    await repo.createVariant(product.id, { name: "Único", sku: null, price: 0, compare_at_price: null, stock: 0, active: true, weight_g: null, length_cm: null, width_cm: null, height_cm: null });
+    const variant = (await repo.getProduct(product.id))!.variants[0];
+    await repo.updateOffer(offerId, offerToInput(offer, variant.id));
+    return `Producto borrador “${name}” creado (oculto en la tienda) y vinculado.`;
+  });
+}
+
+// ---------- fotos y muestras de proveedores ----------
+
+export async function uploadSupplierImageAction(supplierId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const file = fd.get("image");
+    if (!(file instanceof File) || file.size === 0) invalid("Elegí una imagen.");
+    if (file.size > 5 * 1024 * 1024) invalid("La imagen supera los 5 MB.");
+    await assertRealImage(file);
+    const offerId = str(fd, "offer_id") || null;
+    await (await getAdminRepo()).addSupplierImage(supplierId, offerId, file, str(fd, "alt").slice(0, 200));
+    return "Foto subida.";
+  });
+}
+
+export async function deleteSupplierImageAction(id: string): Promise<ActionState> {
+  return run(async () => {
+    await (await getAdminRepo()).deleteSupplierImage(id);
+    return "Foto eliminada.";
+  });
+}
+
+// ---------- órdenes de compra ----------
+
+export async function addOfferToPurchaseOrderAction(offerId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const qty = Number(str(fd, "qty"));
+    if (!Number.isInteger(qty) || qty < 1) invalid("Cantidad inválida.");
+    const repo = await getAdminRepo();
+    const offer = await findOffer(offerId);
+    const poId = await repo.draftPurchaseOrderFor(offer.supplier_id);
+    await repo.addPurchaseItem(poId, {
+      offer_id: offer.id,
+      variant_id: offer.variant_id,
+      description: offer.product_name ? `${offer.product_name} · ${offer.variant_name}` : offer.description,
+      qty_ordered: qty,
+      unit_cost: offer.cost,
+    });
+    const po = await repo.getPurchaseOrder(poId);
+    return `Agregado al borrador OC #${po?.number} de ${offer.supplier_name}.`;
+  });
+}
+
+export async function createPurchaseOrderAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  let id: string | null = null;
+  const res = await run(async () => {
+    const supplierId = str(fd, "supplier_id");
+    if (!supplierId) invalid("Elegí un proveedor.");
+    id = await (await getAdminRepo()).createPurchaseOrder(supplierId);
+  });
+  if (id) redirect(`/admin/compras/${id}`);
+  return res;
+}
+
+export async function updatePurchaseOrderAction(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const shippingRaw = str(fd, "shipping_cost").trim();
+    const shipping = shippingRaw ? parsePriceToCents(shippingRaw) : null;
+    if (shippingRaw && shipping === null) invalid("Costo de envío inválido.");
+    const parsed = purchaseOrderSchema.safeParse({
+      shipping_cost: shipping,
+      expected_date: str(fd, "expected_date") || null,
+      notes: str(fd, "notes"),
+    });
+    if (!parsed.success) invalid(zodMessage(parsed.error));
+    await (await getAdminRepo()).updatePurchaseOrder(id, parsed.data);
+  });
+}
+
+export async function addPurchaseItemAction(poId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const repo = await getAdminRepo();
+    const offerId = str(fd, "offer_id") || null;
+    const offer = offerId ? await findOffer(offerId) : null;
+    const costRaw = str(fd, "unit_cost").trim();
+    const cost = costRaw ? parsePriceToCents(costRaw) : offer?.cost ?? null;
+    if (cost === null) invalid("Indicá el costo unitario.");
+    const parsed = purchaseItemSchema.safeParse({
+      offer_id: offerId,
+      variant_id: offer?.variant_id ?? (str(fd, "variant_id") || null),
+      description: str(fd, "description") || (offer ? (offer.product_name ? `${offer.product_name} · ${offer.variant_name}` : offer.description) : ""),
+      qty_ordered: Number(str(fd, "qty")),
+      unit_cost: cost,
+    });
+    if (!parsed.success) invalid(zodMessage(parsed.error));
+    if (!parsed.data.description && !parsed.data.variant_id) invalid("Elegí un producto o escribí una descripción.");
+    await repo.addPurchaseItem(poId, parsed.data);
+    return "Producto agregado a la orden.";
+  });
+}
+
+export async function updatePurchaseItemAction(itemId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const qty = Number(str(fd, "qty"));
+    const cost = parsePriceToCents(str(fd, "unit_cost"));
+    if (!Number.isInteger(qty) || qty < 1) invalid("Cantidad inválida.");
+    if (cost === null) invalid("Costo inválido.");
+    await (await getAdminRepo()).updatePurchaseItem(itemId, qty, cost);
+  });
+}
+
+export async function removePurchaseItemAction(itemId: string): Promise<ActionState> {
+  return run(async () => {
+    await (await getAdminRepo()).removePurchaseItem(itemId);
+    return "Producto quitado.";
+  });
+}
+
+export async function sendPurchaseOrderAction(id: string): Promise<ActionState> {
+  return run(async () => {
+    await (await getAdminRepo()).setPurchaseOrderStatus(id, "enviada");
+    return "Orden marcada como enviada.";
+  });
+}
+
+export async function cancelPurchaseOrderAction(id: string): Promise<ActionState> {
+  return run(async () => {
+    await (await getAdminRepo()).setPurchaseOrderStatus(id, "cancelada");
+    return "Orden cancelada.";
+  });
+}
+
+export async function receivePurchaseOrderAction(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const key = str(fd, "receipt_key");
+    if (!/^[0-9a-f-]{36}$/i.test(key)) invalid("Formulario vencido: recargá la página.");
+    const lines = fd.getAll("item_id").map(String).map((itemId) => {
+      const good = Number(str(fd, `good_${itemId}`) || 0);
+      const bad = Number(str(fd, `bad_${itemId}`) || 0);
+      const invRaw = str(fd, `inv_${itemId}`).trim();
+      const inv = invRaw ? parsePriceToCents(invRaw) : null;
+      if (!Number.isInteger(good) || !Number.isInteger(bad) || good < 0 || bad < 0) invalid("Cantidades inválidas.");
+      if (invRaw && inv === null) invalid("Costo facturado inválido.");
+      return { item_id: itemId, qty_good: good, qty_defective: bad, invoiced_unit_cost: inv };
+    });
+    if (!lines.some((l) => l.qty_good || l.qty_defective || l.invoiced_unit_cost !== null)) invalid("No cargaste ninguna cantidad recibida.");
+    const status = await (await getAdminRepo()).receivePurchaseOrder(id, key, lines, str(fd, "note").trim() || null);
+    return status === "recibida" ? "Mercadería recibida completa. El stock ya está actualizado." : "Recepción parcial registrada. El stock ya está actualizado.";
+  });
+}
+
+// ---------- stock ----------
+
+export async function adjustStockAction(variantId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const qty = Number(str(fd, "qty"));
+    if (!Number.isInteger(qty) || qty === 0) invalid("Indicá una cantidad distinta de cero (negativa para restar).");
+    const note = str(fd, "note").trim();
+    if (!note) invalid("Indicá el motivo del ajuste.");
+    const stock = await (await getAdminRepo()).adjustStock(variantId, qty, note);
+    return `Ajuste registrado. Stock actual: ${stock}.`;
+  });
+}
+
+// ---------- calidad ----------
+
+export async function createClaimAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const parsed = claimSchema.safeParse({
+      supplier_id: str(fd, "supplier_id"),
+      offer_id: str(fd, "offer_id") || null,
+      variant_id: str(fd, "variant_id") || null,
+      reason: str(fd, "reason"),
+      qty: Number(str(fd, "qty") || 1),
+    });
+    if (!parsed.success) invalid(zodMessage(parsed.error));
+    await (await getAdminRepo()).createClaim(parsed.data);
+    return "Reclamo registrado.";
+  });
+}
+
+export async function resolveClaimAction(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const resolution = str(fd, "resolution").trim();
+    if (!resolution) invalid("Contá cómo se resolvió.");
+    await (await getAdminRepo()).resolveClaim(id, resolution);
+    return "Reclamo resuelto.";
+  });
+}
+
+// ---------- depósito ----------
+
+export async function markLabelsPrintedAction(ids: string[]): Promise<ActionState> {
+  return run(async () => {
+    const list = Array.isArray(ids) ? ids.filter((x) => typeof x === "string").slice(0, 200) : [];
+    const n = await (await getAdminRepo()).markLabelsPrinted(list);
+    return `${n} etiqueta${n === 1 ? "" : "s"} marcada${n === 1 ? "" : "s"} como impresa${n === 1 ? "" : "s"}.`;
+  });
+}
+
+export async function lookupPackingOrderAction(code: string) {
+  await requireAdmin();
+  const { parseOrderCode } = await import("@/lib/packing");
+  const n = parseOrderCode(String(code ?? ""));
+  if (n === null) return { error: "Eso no parece un número de pedido." } as const;
+  const order = await (await getAdminRepo()).getPackingOrder(n);
+  if (!order) return { error: `No existe el pedido ${code}.` } as const;
+  return { order } as const;
+}
+
+export async function markPackedAction(id: string): Promise<ActionState> {
+  return run(async () => {
+    await (await getAdminRepo()).markPacked(id);
+    return "Pedido armado y verificado.";
+  });
+}
+
+export async function dispatchOrderAction(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    await (await getAdminRepo()).dispatchOrder(id, str(fd, "carrier"), str(fd, "tracking"));
+    return "Pedido despachado.";
+  });
+}

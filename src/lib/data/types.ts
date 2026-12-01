@@ -1,0 +1,188 @@
+import type {
+  AdminUser,
+  CartVariantInfo,
+  Category,
+  DashboardStats,
+  Order,
+  OrderDetail,
+  OrderStatus,
+  PaymentStatus,
+  Product,
+  ProductCard,
+  ProductDetail,
+  ProductImage,
+  ProductQuery,
+  PublicOrder,
+  StoreSettings,
+  Variant,
+  OfferWithContext,
+  Supplier,
+  SupplierDetail,
+  SupplierWithStats,
+  PurchaseOrderDetail,
+  PurchaseOrderStatus,
+  PurchaseOrderSummary,
+  QualityClaim,
+  ReceiptLine,
+  StockMovement,
+  SupplierImage,
+  PackingOrder,
+  MarkPaidResult,
+  ServerOrder,
+} from "@/lib/types";
+import type {
+  CategoryInput,
+  CheckoutInput,
+  OfferInput,
+  ClaimInput,
+  PurchaseItemInput,
+  PurchaseOrderInput,
+  ProductInput,
+  SupplierInput,
+  VariantInput,
+} from "@/lib/validation";
+
+/** Error de negocio con un código estable y un mensaje apto para mostrar. */
+export class StoreError extends Error {
+  constructor(
+    public code:
+      | "VARIANT_UNAVAILABLE"
+      | "INSUFFICIENT_STOCK"
+      | "INVALID_ORDER"
+      | "INVALID_TRANSITION"
+      | "NOT_FOUND"
+      | "FORBIDDEN"
+      | "CONFLICT",
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export type OrderFilter = {
+  status?: OrderStatus;
+  payment_status?: PaymentStatus;
+  q?: string;
+};
+
+export type StockUpdate = { variant_id: string; price: number; stock: number };
+
+/** Datos para crear un pedido: lo del checkout más el envío que cotizó el servidor. */
+export type CreateOrderInput = CheckoutInput & { shipping_cost: number; shipping_service: string | null };
+
+/** Lectura pública (tienda). */
+export interface StoreRepository {
+  listCategories(): Promise<Category[]>;
+  getCategoryBySlug(slug: string): Promise<Category | null>;
+  listProducts(query: ProductQuery): Promise<ProductCard[]>;
+  getProductBySlug(slug: string): Promise<ProductDetail | null>;
+  getCartVariants(variantIds: string[]): Promise<CartVariantInfo[]>;
+  createOrder(input: CreateOrderInput): Promise<{ number: number; public_token: string }>;
+  getPublicOrder(token: string): Promise<PublicOrder | null>;
+  getSettings(): Promise<StoreSettings>;
+
+  // Solo servidor (protegidas en la base con SERVER_DB_KEY).
+  serverGetOrder(token: string): Promise<ServerOrder | null>;
+  serverMarkPaidMP(token: string, paymentId: string, amount: number): Promise<MarkPaidResult>;
+  serverNoteOrder(token: string, note: string, imported?: boolean): Promise<void>;
+}
+
+/** Operaciones del panel. Siempre se invocan después de verificar al administrador. */
+export interface AdminRepository {
+  dashboard(): Promise<DashboardStats>;
+
+  listCategories(): Promise<Category[]>;
+  createCategory(input: CategoryInput): Promise<Category>;
+  updateCategory(id: string, input: CategoryInput): Promise<void>;
+
+  listProducts(q?: string): Promise<(Product & { category_name: string | null; variants: Variant[] })[]>;
+  getProduct(id: string): Promise<ProductDetail | null>;
+  createProduct(input: ProductInput): Promise<Product>;
+  updateProduct(id: string, input: ProductInput): Promise<void>;
+  deleteProduct(id: string): Promise<void>;
+  deleteDemoProducts(): Promise<number>;
+
+  createVariant(productId: string, input: VariantInput): Promise<void>;
+  updateVariant(id: string, input: VariantInput): Promise<void>;
+  deleteVariant(id: string): Promise<void>;
+  bulkUpdateStock(updates: StockUpdate[]): Promise<void>;
+
+  addImage(productId: string, file: File, alt: string): Promise<ProductImage>;
+  deleteImage(id: string): Promise<void>;
+
+  listOrders(filter: OrderFilter): Promise<Order[]>;
+  getOrder(id: string): Promise<OrderDetail | null>;
+  updateOrderStatus(id: string, status: OrderStatus, note: string | null): Promise<void>;
+  setPaymentStatus(id: string, status: PaymentStatus, note: string | null): Promise<void>;
+  addOrderNote(id: string, note: string): Promise<void>;
+
+  getSettings(): Promise<StoreSettings>;
+  saveSettings(settings: StoreSettings): Promise<void>;
+
+  // Proveedores
+  listSuppliers(q?: string): Promise<SupplierWithStats[]>;
+  getSupplier(id: string): Promise<SupplierDetail | null>;
+  createSupplier(input: SupplierInput): Promise<Supplier>;
+  updateSupplier(id: string, input: SupplierInput): Promise<void>;
+  deleteSupplier(id: string): Promise<void>;
+  /** Ofertas con contexto, opcionalmente de un producto o categoría. */
+  listOffers(filter?: { productId?: string; categoryId?: string }): Promise<OfferWithContext[]>;
+  createOffer(input: OfferInput): Promise<void>;
+  updateOffer(id: string, input: OfferInput): Promise<void>;
+  deleteOffer(id: string): Promise<void>;
+
+  // Fotos y muestras de proveedores (privadas)
+  addSupplierImage(supplierId: string, offerId: string | null, file: File, caption: string): Promise<SupplierImage>;
+  deleteSupplierImage(id: string): Promise<void>;
+
+  // Libro de movimientos de stock
+  listStockMovements(filter?: { variantId?: string; limit?: number }): Promise<StockMovement[]>;
+  /** Ajuste manual con motivo obligatorio (queda en el libro). */
+  adjustStock(variantId: string, qty: number, note: string): Promise<number>;
+
+  // Órdenes de compra
+  listPurchaseOrders(filter?: { supplierId?: string; status?: PurchaseOrderStatus }): Promise<PurchaseOrderSummary[]>;
+  getPurchaseOrder(id: string): Promise<PurchaseOrderDetail | null>;
+  createPurchaseOrder(supplierId: string): Promise<string>;
+  /** Devuelve el borrador abierto del proveedor o crea uno nuevo. */
+  draftPurchaseOrderFor(supplierId: string): Promise<string>;
+  updatePurchaseOrder(id: string, input: PurchaseOrderInput): Promise<void>;
+  addPurchaseItem(poId: string, input: PurchaseItemInput): Promise<void>;
+  updatePurchaseItem(itemId: string, qty: number, unitCost: number): Promise<void>;
+  removePurchaseItem(itemId: string): Promise<void>;
+  setPurchaseOrderStatus(id: string, status: "enviada" | "cancelada"): Promise<void>;
+  receivePurchaseOrder(id: string, receiptKey: string, lines: ReceiptLine[], note: string | null): Promise<PurchaseOrderStatus>;
+
+  // Depósito
+  /** Pedidos pagados que faltan preparar o despachar. */
+  listFulfillmentQueue(): Promise<Order[]>;
+  markLabelsPrinted(ids: string[]): Promise<number>;
+  /** Busca un pedido por número (escaneo) con los códigos aceptados de cada producto. */
+  getPackingOrder(number: number): Promise<PackingOrder | null>;
+  markPacked(id: string): Promise<void>;
+  dispatchOrder(id: string, carrier: string, tracking: string): Promise<void>;
+
+  // Calidad
+  listClaims(filter?: { supplierId?: string; status?: "abierto" | "resuelto" }): Promise<QualityClaim[]>;
+  createClaim(input: ClaimInput): Promise<void>;
+  resolveClaim(id: string, resolution: string): Promise<void>;
+}
+
+/**
+ * Estado del segundo paso de la sesión:
+ *  - "ok": socio con el código ya verificado (acceso completo).
+ *  - "verificar": socio que entró con la contraseña y le falta el código.
+ *  - "activar": socio que todavía no vinculó la app del celular.
+ *  - "sin_sesion": nadie logueado (o no es socio).
+ */
+export type MfaState = "ok" | "verificar" | "activar" | "sin_sesion";
+
+export interface AuthProvider {
+  getCurrentAdmin(): Promise<AdminUser | null>;
+  signIn(email: string, password: string): Promise<{ ok: true } | { ok: false; error: string }>;
+  signOut(): Promise<void>;
+  mfaState(): Promise<MfaState>;
+  /** Crea el vínculo con la app del celular: devuelve el QR (imagen) y la clave para cargar a mano. */
+  mfaEnroll(): Promise<{ factorId: string; qr: string; secret: string }>;
+  mfaVerify(code: string, factorId?: string): Promise<{ ok: true } | { ok: false; error: string }>;
+}

@@ -1,0 +1,62 @@
+import Link from "next/link";
+import { site } from "@/config/site";
+import type { Category, StoreSettings } from "@/lib/types";
+import { container } from "@/components/ui/styles";
+import { Logo, MARCA_ID } from "@/components/ui/logo";
+import { SelloCircular } from "@/components/marca/sellos";
+
+export function Footer({ categories, settings }: { categories: Category[]; settings: StoreSettings }) {
+  const business = [settings.business_legal_name, settings.business_cuit && `CUIT ${settings.business_cuit}`, settings.business_address]
+    .filter(Boolean)
+    .join(" · ");
+  const head = "rotulo mb-4 text-crudo-100/55";
+  const link = "text-crudo-100/75 transition-colors hover:text-crudo-100";
+
+  return (
+    <footer className="bg-negro-800 text-crudo-100">
+      <div className={`${container} grid gap-12 py-16 md:grid-cols-[1.3fr_1fr_1fr_1fr]`}>
+        <div className="space-y-5">
+          <Logo light />
+          <p className="max-w-64 font-display text-lg italic leading-snug text-crudo-100/80">
+            Mates, cuchillos y cuero elegidos a mano, despachados desde {site.origin}.
+          </p>
+          <span className="block w-28 text-crudo-100/35" aria-hidden>
+            <SelloCircular id={MARCA_ID} uid="pie" size={112} />
+          </span>
+        </div>
+        <div>
+          <h2 className={head}>Catálogo</h2>
+          <ul className="space-y-2.5 text-sm">
+            {categories.map((c) => (
+              <li key={c.id}><Link href={`/categoria/${c.slug}`} className={link}>{c.name}</Link></li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <h2 className={head}>Ayuda</h2>
+          <ul className="space-y-2.5 text-sm">
+            <li><Link href="/como-comprar" className={link}>Cómo comprar</Link></li>
+            <li><Link href="/legales/terminos" className={link}>Términos y condiciones</Link></li>
+            <li><Link href="/legales/privacidad" className={link}>Política de privacidad</Link></li>
+            <li><Link href="/legales/arrepentimiento" className="font-semibold text-crudo-100 underline decoration-crudo-100/50 underline-offset-4">Botón de arrepentimiento</Link></li>
+          </ul>
+        </div>
+        <div>
+          <h2 className={head}>Contacto</h2>
+          <ul className="space-y-2.5 text-sm text-crudo-100/75">
+            {settings.contact_whatsapp && <li>WhatsApp {settings.contact_whatsapp}</li>}
+            {settings.contact_email && <li>{settings.contact_email}</li>}
+            {settings.pickup_address && <li>Retiro: {settings.pickup_address}</li>}
+            {!settings.contact_whatsapp && !settings.contact_email && <li>Datos de contacto pendientes de carga.</li>}
+          </ul>
+        </div>
+      </div>
+      <div>
+        <div className={`${container} flex flex-col gap-1 py-5 text-xs text-crudo-100/55 sm:flex-row sm:justify-between`}>
+          <span>{business || "Datos del proveedor (razón social, CUIT y domicilio) pendientes de carga."}</span>
+          <span>Precios finales en pesos argentinos.</span>
+        </div>
+      </div>
+    </footer>
+  );
+}
