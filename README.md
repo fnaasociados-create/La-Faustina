@@ -165,3 +165,4 @@ tests/                 vitest
 - **Mercado Pago (Checkout Pro)**: ver los pasos en [src/lib/payments/index.ts](src/lib/payments/index.ts). Webhook con verificación de firma y consulta a la API oficial antes de marcar un pago.
 - **Logística**: interfaz en [src/lib/shipping/index.ts](src/lib/shipping/index.ts), para integrar la API oficial del operador elegido.
 - **Emails automáticos** de confirmación de pedido.
+Tienda de Fausto
