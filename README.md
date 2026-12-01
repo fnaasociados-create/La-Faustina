@@ -166,3 +166,4 @@ tests/                 vitest
 - **Logística**: interfaz en [src/lib/shipping/index.ts](src/lib/shipping/index.ts), para integrar la API oficial del operador elegido.
 - **Emails automáticos** de confirmación de pedido.
 Tienda de Fausto
+tienda nico
