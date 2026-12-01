@@ -111,11 +111,25 @@ function parseProduct(fd: FormData) {
   return parsed.data;
 }
 
+/** Precio, stock y paquete del producto simple (se guardan en su única variante). */
+function parseSimpleVariant(fd: FormData, name = "Único") {
+  const copy = new FormData();
+  for (const [k, v] of fd.entries()) copy.append(k, v);
+  copy.set("name", str(fd, "variant_name") || name);
+  copy.set("active", "on");
+  return parseVariant(copy);
+}
+
 export async function createProductAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
   let id: string | null = null;
   const res = await run(async () => {
-    const product = await (await getAdminRepo()).createProduct(parseProduct(fd));
-    id = product.id;
+    const product = parseProduct(fd);
+    // Validamos precio y stock antes de crear nada, así no queda un producto a medias.
+    const variant = parseSimpleVariant(fd);
+    const repo = await getAdminRepo();
+    const created = await repo.createProduct(product);
+    await repo.createVariant(created.id, variant);
+    id = created.id;
   });
   if (id) redirect(`/admin/productos/${id}?creado=1`);
   return res;
@@ -123,7 +137,18 @@ export async function createProductAction(_prev: ActionState, fd: FormData): Pro
 
 export async function updateProductAction(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
   return run(async () => {
-    await (await getAdminRepo()).updateProduct(id, parseProduct(fd));
+    const product = parseProduct(fd);
+    const variantId = str(fd, "variant_id");
+    const repo = await getAdminRepo();
+    // Producto simple: el mismo botón guarda precio y stock.
+    if (fd.has("price")) {
+      const variant = parseSimpleVariant(fd);
+      await repo.updateProduct(id, product);
+      if (variantId) await repo.updateVariant(variantId, variant);
+      else await repo.createVariant(id, variant);
+    } else {
+      await repo.updateProduct(id, product);
+    }
   });
 }
 
@@ -179,8 +204,26 @@ function parseVariant(fd: FormData) {
 
 export async function createVariantAction(productId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
   return run(async () => {
-    await (await getAdminRepo()).createVariant(productId, parseVariant(fd));
-    return "Variante agregada.";
+    const repo = await getAdminRepo();
+    const input = parseVariant(fd);
+    // Al pasar de producto simple a "con talles", el que ya estaba cargado
+    // (llamado "Único") recibe su nombre de talle/color.
+    const firstId = str(fd, "first_variant_id");
+    const firstName = str(fd, "first_name").trim();
+    if (firstId) {
+      if (!firstName) invalid("Poné el talle o color del que ya tenías cargado (ej.: L).");
+      const product = await repo.getProduct(productId);
+      const first = product?.variants.find((v) => v.id === firstId);
+      if (first) {
+        await repo.updateVariant(first.id, {
+          name: firstName.slice(0, 120), sku: first.sku, price: first.price, compare_at_price: first.compare_at_price,
+          stock: first.stock, active: first.active, weight_g: first.weight_g, length_cm: first.length_cm,
+          width_cm: first.width_cm, height_cm: first.height_cm,
+        });
+      }
+    }
+    await repo.createVariant(productId, input);
+    return "Talle/color agregado.";
   });
 }
 

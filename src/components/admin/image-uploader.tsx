@@ -2,7 +2,7 @@
 
 import { startTransition, useActionState, useRef, useState } from "react";
 import type { ActionState } from "@/app/admin/actions";
-import { btn, field, label } from "@/components/ui/styles";
+import { btn } from "@/components/ui/styles";
 import { Feedback } from "./action-form";
 
 const MAX_SIDE = 1600;
@@ -54,42 +54,41 @@ export function ImageUploader({ action }: { action: (prev: ActionState, fd: Form
   const [localError, setLocalError] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
-  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const fd = new FormData(e.currentTarget);
-    const file = fd.get("image");
+  async function upload(file: File) {
     setLocalError(null);
-    if (file instanceof File && file.size) {
-      setBusy(true);
-      try {
-        fd.set("image", await compress(file));
-      } catch (err) {
-        setLocalError(err instanceof Error ? err.message : "No pude procesar esa imagen.");
-        return;
-      } finally {
-        setBusy(false);
-      }
+    const fd = new FormData();
+    setBusy(true);
+    try {
+      fd.set("image", await compress(file));
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : "No pude procesar esa imagen.");
+      return;
+    } finally {
+      setBusy(false);
     }
+    fd.set("alt", "");
     startTransition(() => formAction(fd));
     formRef.current?.reset();
   }
 
+  const working = busy || pending;
   return (
-    <form ref={formRef} onSubmit={onSubmit} className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-        <div>
-          <label className={label} htmlFor="image">Imagen (cualquier foto)</label>
-          <input id="image" name="image" type="file" accept="image/*,.heic,.heif" required className="block w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-crudo-200 file:px-3 file:py-2 file:text-sm file:font-semibold" />
-        </div>
-        <div>
-          <label className={label} htmlFor="alt">Texto alternativo</label>
-          <input id="alt" name="alt" placeholder="Ej.: mate de calabaza con virola" className={field} />
-        </div>
-        <button type="submit" disabled={busy || pending} className={btn.secondary}>
-          {busy ? "Optimizando…" : pending ? "Subiendo…" : "Subir"}
-        </button>
-      </div>
-      <p className="text-xs text-carbon-500">Se optimiza automáticamente (máx. 1600 px) para cuidar el espacio gratuito.</p>
+    <form ref={formRef} onSubmit={(e) => e.preventDefault()} className="space-y-2">
+      <label className={`${btn.secondary} cursor-pointer ${working ? "pointer-events-none opacity-60" : ""}`}>
+        {busy ? "Preparando foto…" : pending ? "Subiendo…" : "+ Agregar foto"}
+        <input
+          name="image"
+          type="file"
+          accept="image/*,.heic,.heif"
+          className="sr-only"
+          disabled={working}
+          onChange={(e) => {
+            const f = e.currentTarget.files?.[0];
+            if (f) void upload(f);
+          }}
+        />
+      </label>
+      <p className="text-xs text-carbon-500">Elegís la foto y se sube sola. Sirve cualquier foto, también las del celular.</p>
       {localError ? <p role="alert" className="mt-3 rounded-md bg-punzo/10 px-3 py-2 text-sm text-punzo">{localError}</p> : <Feedback state={state} />}
     </form>
   );

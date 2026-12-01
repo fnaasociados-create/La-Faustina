@@ -13,7 +13,7 @@ export default async function NuevoProductoPage() {
   return (
     <>
       <Link href="/admin/productos" className="text-sm text-cuero hover:underline">← Productos</Link>
-      <PageHeader title="Nuevo producto" description="Después de crearlo vas a poder cargar variantes, precios, stock e imágenes." />
+      <PageHeader title="Nuevo producto" description="Nombre, precio y stock. Las fotos las subís en el paso siguiente." />
       <div className="rounded-lg border border-carbon/10 bg-white p-5">
         <ProductForm action={createProductAction} categories={categories} submitText="Crear producto" />
       </div>
