@@ -167,3 +167,4 @@ tests/                 vitest
 - **Emails automáticos** de confirmación de pedido.
 Tienda de Fausto
 tienda nico
+tienda
