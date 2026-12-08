@@ -1,7 +1,11 @@
 import type { Metadata, Viewport } from "next";
+import localFont from "next/font/local";
 import { site } from "@/config/site";
 
 import "./globals.css";
+
+/** Cinzel: la tipografía del nombre "La Faustina". */
+const marca = localFont({ src: "./fonts/cinzel-latin-600-normal.woff2", weight: "600", variable: "--font-cinzel", display: "swap" });
 
 export const metadata: Metadata = {
   title: { default: `${site.name} — ${site.tagline}`, template: `%s · ${site.name}` },
@@ -14,7 +18,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="es-AR" className="h-full antialiased">
+    <html lang="es-AR" className={`h-full antialiased ${marca.variable}`}>
       <body className="flex min-h-full flex-col font-sans">
         <a
           href="#contenido"

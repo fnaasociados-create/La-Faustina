@@ -2,7 +2,7 @@ import Link from "next/link";
 import { site } from "@/config/site";
 import { Sello } from "@/components/marca/sellos";
 
-/** Marca de La Faustina: arco con la F y la L separada. Se cambia acá. */
+/** Marca de La Faustina: arco con la F y la L de pie largo. Se cambia acá. */
 export const MARCA_ID = "lf" as const;
 
 /** Imagotipo: sello de hacienda + nombre. */
@@ -12,7 +12,7 @@ export function Logo({ className = "", light = false, size = "md" }: { className
       <span className={light ? "text-crudo-100" : "text-cuero-800"}>
         <Sello id={MARCA_ID} size={size === "lg" ? 52 : 34} stroke={11} />
       </span>
-      <span className={`font-marca font-semibold leading-none tracking-[-0.01em] ${size === "lg" ? "text-[30px]" : "text-[22px]"}`}>{site.name}</span>
+      <span className={`font-marca font-semibold leading-none tracking-[0.02em] ${size === "lg" ? "text-[30px]" : "text-[22px]"}`}>{site.name}</span>
     </Link>
   );
 }
