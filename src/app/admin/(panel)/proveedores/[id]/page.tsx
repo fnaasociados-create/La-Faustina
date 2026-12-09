@@ -3,30 +3,27 @@ import { notFound } from "next/navigation";
 import { getAdminRepo } from "@/lib/data";
 import { requireAdmin } from "@/lib/auth";
 import { formatDateTime, formatPrice } from "@/lib/format";
-import { variantGroups } from "@/lib/admin-options";
 import {
   createClaimAction,
-  createOfferAction,
-  createPurchaseOrderAction,
+  addSupplierProductAction,
   deleteOfferAction,
+  updateProductSupplierAction,
   deleteSupplierAction,
   deleteSupplierImageAction,
   resolveClaimAction,
-  updateOfferAction,
   updateSupplierAction,
   uploadSupplierImageAction,
 } from "@/app/admin/actions";
 import Image from "next/image";
 import { ImageUploader } from "@/components/admin/image-uploader";
-import { POTable } from "@/components/admin/po-table";
 import { Badge } from "@/components/ui/badges";
 import { field } from "@/components/ui/styles";
 import { centsToInput } from "@/lib/format";
 import { PageHeader } from "@/components/admin/page-header";
 import { ActionForm, ConfirmAction, SubmitButton } from "@/components/admin/action-form";
 import { SupplierFields } from "@/components/admin/supplier-fields";
-import { OfferFields } from "@/components/admin/offer-fields";
-import { OfferComparison } from "@/components/admin/offer-comparison";
+import { SupplierProductFields } from "@/components/admin/supplier-product-form";
+import { OfferInputs } from "@/components/admin/product-suppliers";
 import { btn } from "@/components/ui/styles";
 
 export const metadata = { title: "Proveedor" };
@@ -35,9 +32,16 @@ export default async function ProveedorPage({ params, searchParams }: PageProps<
   await requireAdmin();
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const repo = await getAdminRepo();
-  const [supplier, groups] = await Promise.all([repo.getSupplier(id), variantGroups(repo)]);
+  const [supplier, products, categories] = await Promise.all([repo.getSupplier(id), repo.listProducts(), repo.listCategories()]);
   if (!supplier) notFound();
-  const offerName = new Map(supplier.offers.map((o) => [o.id, o.product_name ? `${o.product_name} · ${o.variant_name}` : o.description || "Sin vincular"]));
+  // Nuestros productos agrupados por categoría, para elegir "qué es para nosotros".
+  const byCat = new Map<string, { id: string; label: string }[]>();
+  for (const p of products) {
+    const key = p.category_name ?? "Sin categoría";
+    for (const v of p.variants) byCat.set(key, [...(byCat.get(key) ?? []), { id: v.id, label: p.variants.length > 1 ? `${p.name} · ${v.name}` : p.name }]);
+  }
+  const productGroups = [...byCat.entries()].sort(([a], [b]) => a.localeCompare(b, "es")).map(([category, options]) => ({ category, options }));
+  const offerName = new Map(supplier.offers.map((o) => [o.id, o.description || (o.product_name ? `${o.product_name} · ${o.variant_name}` : "Sin vincular")]));
   const wa = supplier.whatsapp.replace(/\D/g, "");
 
   return (
@@ -50,10 +54,6 @@ export default async function ProveedorPage({ params, searchParams }: PageProps<
           <div className="flex flex-wrap items-center gap-2">
             <Badge>{supplier.kind[0].toUpperCase() + supplier.kind.slice(1)}</Badge>
             {wa && <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" className={btn.small}>Escribir por WhatsApp ↗</a>}
-            <ActionForm action={createPurchaseOrderAction}>
-              <input type="hidden" name="supplier_id" value={supplier.id} />
-              <SubmitButton variant="small">+ Orden de compra</SubmitButton>
-            </ActionForm>
           </div>
         }
       />
@@ -68,33 +68,77 @@ export default async function ProveedorPage({ params, searchParams }: PageProps<
       {sp.creado && <p className="mb-4 rounded-md bg-campo/10 px-3 py-2 text-sm text-campo">✓ Proveedor creado. Ahora cargá los productos que te ofrece y sus costos.</p>}
 
       <div className="space-y-6">
-        <section className="rounded-lg border border-carbon/10 bg-white p-5">
-          <h2 className="mb-1 text-xl font-semibold">Productos que ofrece</h2>
-          <p className="mb-4 text-sm text-carbon-500">El margen se calcula contra nuestro precio de venta actual. En rojo, márgenes menores al 30 %.</p>
-          {supplier.offers.length ? <OfferComparison offers={supplier.offers} price={null} showVariant orderable /> : <p className="text-sm text-carbon-500">Todavía no cargaste productos de este proveedor.</p>}
+        <section className="rounded-lg border border-cuero/30 bg-crudo-100 p-5">
+          <h2 className="mb-1 text-xl font-semibold">Agregar producto de este proveedor</h2>
+          <p className="mb-4 text-sm text-carbon-500">Cómo lo llama él y qué es para nosotros. Si todavía no lo tenemos, lo creás acá mismo (con su categoría).</p>
+          <ActionForm action={addSupplierProductAction.bind(null, supplier.id)} resetOnSuccess key={supplier.offers.length} className="space-y-3">
+            <SupplierProductFields groups={productGroups} categories={categories.map((c) => ({ id: c.id, name: c.name }))} />
+            <SubmitButton>+ Agregar</SubmitButton>
+          </ActionForm>
         </section>
 
-        {supplier.offers.length > 0 && (
-          <section className="rounded-lg border border-carbon/10 bg-white p-5">
-            <h2 className="mb-4 text-xl font-semibold">Editar ofertas</h2>
-            <div className="space-y-3">
-              {supplier.offers.map((o) => (
-                <details key={o.id} className="rounded-md border border-carbon/10 p-3">
-                  <summary className="cursor-pointer text-sm font-medium">
-                    {offerName.get(o.id)} · <span className="tabular-nums">{formatPrice(o.cost)}</span>
-                  </summary>
-                  <ActionForm action={updateOfferAction.bind(null, o.id)} className="mt-3">
-                    <OfferFields offer={o} idPrefix={o.id} supplierId={supplier.id} variantGroups={groups} />
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <SubmitButton variant="small">Guardar</SubmitButton>
-                      <ConfirmAction action={deleteOfferAction.bind(null, o.id)} label="Eliminar" className={btn.small} />
+        <section className="rounded-lg border border-carbon/10 bg-white p-5">
+          <h2 className="mb-4 text-xl font-semibold">Lo que nos vende</h2>
+          {supplier.offers.length === 0 ? (
+            <p className="text-sm text-carbon-500">Todavía no cargaste productos de este proveedor.</p>
+          ) : (
+            <ul className="divide-y divide-carbon/5">
+              {supplier.offers.map((o) => {
+                const gain = o.variant_price !== null ? o.variant_price - o.cost : null;
+                return (
+                  <li key={o.id} className="py-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="font-medium">
+                          {o.description || "—"} <span className="text-carbon-500">→</span>{" "}
+                          {o.product_id ? (
+                            <Link href={`/admin/productos/${o.product_id}`} className="text-cuero hover:underline">
+                              {o.product_name}{o.variant_name && o.variant_name !== "Único" ? ` · ${o.variant_name}` : ""}
+                            </Link>
+                          ) : (
+                            <span className="text-punzo">sin vincular</span>
+                          )}
+                        </p>
+                        <p className="text-xs text-carbon-500">
+                          {o.quality ? "★".repeat(o.quality) + "☆".repeat(5 - o.quality) : "Sin calificar"} · {o.active ? "Tiene stock" : "Sin stock"}
+                          {o.notes ? ` · ${o.notes}` : ""}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="font-semibold tabular-nums">{formatPrice(o.cost)}</p>
+                        {gain !== null && (
+                          <p className={`text-xs tabular-nums ${gain < 0 ? "text-punzo" : "text-campo"}`}>
+                            Vendemos a {formatPrice(o.variant_price!)} · ganamos {formatPrice(gain)}
+                          </p>
+                        )}
+                      </div>
                     </div>
-                  </ActionForm>
-                </details>
-              ))}
-            </div>
-          </section>
-        )}
+                    <details className="mt-1">
+                      <summary className="cursor-pointer text-xs text-cuero">Editar</summary>
+                      <ActionForm action={updateProductSupplierAction.bind(null, o.id, supplier.id)} className="mt-2 space-y-2">
+                        <div>
+                          <label htmlFor={`${o.id}-var`} className="text-xs text-carbon-500">Para nosotros es</label>
+                          <select id={`${o.id}-var`} name="variant_id" defaultValue={o.variant_id ?? ""} className={field}>
+                            {productGroups.map((g) => (
+                              <optgroup key={g.category} label={g.category}>
+                                {g.options.map((op) => <option key={op.id} value={op.id}>{op.label}</option>)}
+                              </optgroup>
+                            ))}
+                          </select>
+                        </div>
+                        <OfferInputs idPrefix={o.id} offer={o} />
+                        <div className="flex flex-wrap gap-2">
+                          <SubmitButton variant="small">Guardar</SubmitButton>
+                          <ConfirmAction action={deleteOfferAction.bind(null, o.id)} label="Quitar" className={btn.small} />
+                        </div>
+                      </ActionForm>
+                    </details>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
 
         <section className="rounded-lg border border-carbon/10 bg-white p-5">
           <h2 className="mb-1 text-xl font-semibold">Fotos y muestras</h2>
@@ -118,10 +162,6 @@ export default async function ProveedorPage({ params, searchParams }: PageProps<
           <ImageUploader action={uploadSupplierImageAction.bind(null, supplier.id)} />
         </section>
 
-        <section className="rounded-lg border border-carbon/10 bg-white p-5">
-          <h2 className="mb-3 text-xl font-semibold">Órdenes de compra</h2>
-          <POTable orders={supplier.purchase_orders} showSupplier={false} />
-        </section>
 
         <section className="rounded-lg border border-carbon/10 bg-white p-5">
           <h2 className="mb-1 text-xl font-semibold">Reclamos de calidad</h2>
@@ -162,14 +202,6 @@ export default async function ProveedorPage({ params, searchParams }: PageProps<
               <div className="sm:col-span-3"><SubmitButton variant="secondary">Registrar</SubmitButton></div>
             </ActionForm>
           </details>
-        </section>
-
-        <section className="rounded-lg border border-cuero/30 bg-crudo-100 p-5">
-          <h2 className="mb-4 text-xl font-semibold">Agregar producto de este proveedor</h2>
-          <ActionForm action={createOfferAction} resetOnSuccess>
-            <OfferFields idPrefix="new" supplierId={supplier.id} variantGroups={groups} />
-            <div className="mt-3"><SubmitButton variant="secondary">+ Agregar</SubmitButton></div>
-          </ActionForm>
         </section>
 
         <section className="rounded-lg border border-carbon/10 bg-white p-5">

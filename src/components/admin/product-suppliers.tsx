@@ -73,6 +73,7 @@ export function ProductSuppliers({
                             {o.active && bestQ > 0 && o.quality === bestQ && conStock.length > 1 && <span className="ml-1 rounded bg-cuero/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-cuero">Mejor calidad</span>}
                             {current === o.cost && <span className="ml-1 rounded bg-carbon/10 px-1.5 py-0.5 text-[10px] font-bold uppercase">Costo actual</span>}
                           </p>
+                          {o.description && <p className="text-xs text-carbon-700">Él lo llama: <strong>{o.description}</strong></p>}
                           <p className="text-xs text-carbon-500">
                             {phone || "Sin teléfono"} · {o.active ? "Tiene stock" : "Sin stock"} · actualizado {formatDate(o.price_updated_at)}
                           </p>
@@ -147,9 +148,13 @@ export function ProductSuppliers({
   );
 }
 
-function OfferInputs({ idPrefix, offer }: { idPrefix: string; offer?: OfferWithContext }) {
+export function OfferInputs({ idPrefix, offer }: { idPrefix: string; offer?: Pick<OfferWithContext, "cost" | "quality" | "active" | "notes" | "description"> }) {
   return (
     <>
+      <div>
+        <label htmlFor={`${idPrefix}-their`} className="text-xs text-carbon-500">¿Cómo lo llama el proveedor?</label>
+        <input id={`${idPrefix}-their`} name="their_name" maxLength={300} defaultValue={offer?.description} placeholder="Ej.: Mate coco (opcional)" className={field} />
+      </div>
       <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
         <div>
           <label htmlFor={`${idPrefix}-cost`} className="text-xs text-carbon-500">Nos lo vende a $ *</label>

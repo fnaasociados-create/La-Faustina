@@ -97,6 +97,7 @@ export default async function CompararPage() {
                           <tr key={o.id} className={`border-t border-carbon/5 ${o.active ? "" : "text-carbon-500"}`}>
                             <td className="px-4 py-2 font-medium">
                               {o.supplier_name}
+                              {o.description && <span className="block text-xs font-normal text-carbon-700">Lo llama: {o.description}</span>}
                               {o.notes && <span className="block text-xs font-normal text-carbon-500">{o.notes}</span>}
                             </td>
                             <td className={`px-4 py-2 tabular-nums ${o.id === cheapest?.id ? "font-semibold text-campo" : ""}`}>{formatPrice(o.cost)}</td>

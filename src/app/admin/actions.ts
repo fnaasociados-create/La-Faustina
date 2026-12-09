@@ -848,7 +848,7 @@ function parseSimpleOffer(fd: FormData, supplierId: string) {
     supplier_id: supplierId,
     variant_id: str(fd, "variant_id"),
     supplier_sku: "",
-    description: "",
+    description: str(fd, "their_name").trim().slice(0, 300),
     cost,
     min_qty: null,
     quality: optInt(fd, "quality"),
@@ -913,5 +913,69 @@ export async function addOfferToCompraAction(offerId: string, _prev: ActionState
       sale_price: offer.variant_price,
     });
     return "Sumado al pedido de compra.";
+  });
+}
+
+/**
+ * Desde el proveedor: "él lo llama Mate coco, para nosotros es el Mate criollo".
+ * Se vincula a un producto nuestro o se crea uno nuevo (y su categoría) en el momento.
+ */
+export async function addSupplierProductAction(supplierId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const repo = await getAdminRepo();
+    const theirName = str(fd, "their_name").trim().slice(0, 300);
+    if (!theirName) invalid("Poné cómo lo llama el proveedor (ej.: Mate coco).");
+    const cost = parsePriceToCents(str(fd, "cost"));
+    if (cost === null) invalid("Costo inválido. Ejemplo: 8500 o 8.500,50");
+
+    let variantId = str(fd, "variant_id");
+    let created: { id: string; name: string } | null = null;
+
+    if (str(fd, "link_mode") === "nuevo") {
+      const name = str(fd, "our_name").trim();
+      if (name.length < 2) invalid("Poné el nombre con el que lo vendemos (ej.: Mate criollo).");
+      const price = parsePriceToCents(str(fd, "our_price"));
+      if (price === null) invalid("Poné el precio de venta. Ejemplo: 25000");
+
+      // Categoría: una existente o una nueva escrita en el momento.
+      let categoryId = str(fd, "category_id");
+      const newCat = str(fd, "new_category").trim();
+      if (categoryId === "__nueva") {
+        if (newCat.length < 2) invalid("Escribí el nombre de la categoría nueva.");
+        const existing = (await repo.listCategories()).find((c) => c.name.trim().toLowerCase() === newCat.toLowerCase());
+        if (existing) categoryId = existing.id;
+        else {
+          const cat = categorySchema.safeParse({ name: newCat, slug: "", description: "", sort_order: 0, active: true });
+          if (!cat.success) invalid(zodMessage(cat.error));
+          categoryId = (await repo.createCategory(cat.data)).id;
+        }
+      }
+
+      const product = productSchema.safeParse({ name, slug: "", description: "", category_id: categoryId, active: false, featured: false });
+      if (!product.success) invalid(zodMessage(product.error));
+      const variant = variantSchema.safeParse({
+        name: "Único", sku: "", price, compare_at_price: null, stock: 0, active: true,
+        weight_g: null, length_cm: null, width_cm: null, height_cm: null,
+      });
+      if (!variant.success) invalid(zodMessage(variant.error));
+      const p = await repo.createProduct(product.data);
+      variantId = await repo.createVariant(p.id, variant.data);
+      // El costo del producto nuevo es el de este proveedor; el % sale del precio fijo.
+      await repo.setVariantCost(variantId, { cost, margin_pct: cost > 0 ? Math.round(((price - cost) / cost) * 10000) / 100 : null });
+      created = { id: p.id, name: p.name };
+    } else if (!variantId) {
+      invalid("Elegí qué producto nuestro es, o creá uno nuevo.");
+    }
+
+    const offer = offerSchema.safeParse({
+      supplier_id: supplierId, variant_id: variantId, supplier_sku: "", description: theirName, cost,
+      min_qty: null, quality: optInt(fd, "quality"), lead_time_days: null, notes: str(fd, "notes"),
+      finish: "", material: "", active: bool(fd, "active"),
+    });
+    if (!offer.success) invalid(zodMessage(offer.error));
+    await repo.createOffer(offer.data);
+    return created
+      ? `Listo. Creamos "${created.name}" (oculto en la tienda hasta que le subas foto y lo publiques).`
+      : "Producto agregado al proveedor.";
   });
 }
