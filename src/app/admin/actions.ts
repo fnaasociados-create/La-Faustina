@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { getAdminRepo, getAuth } from "@/lib/data";
 import { requireAdmin } from "@/lib/auth";
-import { StoreError } from "@/lib/data/types";
+import { StoreError, type VariantCost } from "@/lib/data/types";
 import { parsePriceToCents } from "@/lib/format";
 import {
   categorySchema,
@@ -111,6 +111,18 @@ function parseProduct(fd: FormData) {
   return parsed.data;
 }
 
+/** Costo privado y % de ganancia (opcionales). Vacío = sin costo cargado. */
+function parseCost(fd: FormData): VariantCost | null {
+  const raw = str(fd, "cost").trim();
+  if (!raw) return null;
+  const cost = parsePriceToCents(raw);
+  if (cost === null) invalid("Costo inválido. Ejemplo: 12000 o 12.000,50");
+  const m = str(fd, "margin_pct").trim().replace(",", ".");
+  const margin = m ? Number(m) : null;
+  if (margin !== null && (!Number.isFinite(margin) || margin < -100 || margin > 10000)) invalid("Porcentaje de ganancia inválido.");
+  return { cost, margin_pct: margin === null ? null : Math.round(margin * 100) / 100 };
+}
+
 /** Precio, stock y paquete del producto simple (se guardan en su única variante). */
 function parseSimpleVariant(fd: FormData, name = "Único") {
   const copy = new FormData();
@@ -126,9 +138,11 @@ export async function createProductAction(_prev: ActionState, fd: FormData): Pro
     const product = parseProduct(fd);
     // Validamos precio y stock antes de crear nada, así no queda un producto a medias.
     const variant = parseSimpleVariant(fd);
+    const cost = parseCost(fd);
     const repo = await getAdminRepo();
     const created = await repo.createProduct(product);
-    await repo.createVariant(created.id, variant);
+    const variantId = await repo.createVariant(created.id, variant);
+    if (cost) await repo.setVariantCost(variantId, cost);
     id = created.id;
   });
   if (id) redirect(`/admin/productos/${id}?creado=1`);
@@ -143,9 +157,11 @@ export async function updateProductAction(id: string, _prev: ActionState, fd: Fo
     // Producto simple: el mismo botón guarda precio y stock.
     if (fd.has("price")) {
       const variant = parseSimpleVariant(fd);
+      const cost = parseCost(fd);
       await repo.updateProduct(id, product);
+      const vid = variantId || (await repo.createVariant(id, variant));
       if (variantId) await repo.updateVariant(variantId, variant);
-      else await repo.createVariant(id, variant);
+      await repo.setVariantCost(vid, cost);
     } else {
       await repo.updateProduct(id, product);
     }
@@ -222,14 +238,20 @@ export async function createVariantAction(productId: string, _prev: ActionState,
         });
       }
     }
-    await repo.createVariant(productId, input);
+    const cost = parseCost(fd);
+    const newId = await repo.createVariant(productId, input);
+    if (cost) await repo.setVariantCost(newId, cost);
     return "Talle/color agregado.";
   });
 }
 
 export async function updateVariantAction(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
   return run(async () => {
-    await (await getAdminRepo()).updateVariant(id, parseVariant(fd));
+    const input = parseVariant(fd);
+    const cost = parseCost(fd);
+    const repo = await getAdminRepo();
+    await repo.updateVariant(id, input);
+    await repo.setVariantCost(id, cost);
   });
 }
 

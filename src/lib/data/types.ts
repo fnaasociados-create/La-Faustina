@@ -88,6 +88,9 @@ export interface StoreRepository {
 }
 
 /** Operaciones del panel. Siempre se invocan después de verificar al administrador. */
+/** Costo privado de una variante (centavos) y % de ganancia usado para el precio. */
+export type VariantCost = { cost: number; margin_pct: number | null };
+
 export interface AdminRepository {
   dashboard(): Promise<DashboardStats>;
 
@@ -95,14 +98,17 @@ export interface AdminRepository {
   createCategory(input: CategoryInput): Promise<Category>;
   updateCategory(id: string, input: CategoryInput): Promise<void>;
 
-  listProducts(q?: string): Promise<(Product & { category_name: string | null; variants: Variant[] })[]>;
+  listProducts(q?: string): Promise<(Product & { category_name: string | null; variants: Variant[]; images: ProductImage[] })[]>;
   getProduct(id: string): Promise<ProductDetail | null>;
   createProduct(input: ProductInput): Promise<Product>;
   updateProduct(id: string, input: ProductInput): Promise<void>;
   deleteProduct(id: string): Promise<void>;
   deleteDemoProducts(): Promise<number>;
 
-  createVariant(productId: string, input: VariantInput): Promise<void>;
+  createVariant(productId: string, input: VariantInput): Promise<string>;
+  /** Costos privados (en centavos) y % de ganancia, por variante. */
+  getVariantCosts(variantIds: string[]): Promise<Record<string, VariantCost>>;
+  setVariantCost(variantId: string, cost: VariantCost | null): Promise<void>;
   updateVariant(id: string, input: VariantInput): Promise<void>;
   deleteVariant(id: string): Promise<void>;
   bulkUpdateStock(updates: StockUpdate[]): Promise<void>;

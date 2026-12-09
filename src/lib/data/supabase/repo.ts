@@ -287,12 +287,13 @@ export async function createSupabaseRepos(): Promise<{ store: StoreRepository; a
     async listProducts(q) {
       let req = sb
         .from("products")
-        .select(`${PRODUCT_FIELDS}, category:categories(name), variants:product_variants(${VARIANT_FIELDS})`)
+        .select(`${PRODUCT_FIELDS}, category:categories(name), variants:product_variants(${VARIANT_FIELDS}), images:product_images(${IMAGE_FIELDS})`)
         .order("name");
       if (q && sanitize(q)) req = req.ilike("name", `%${sanitize(q)}%`);
-      const rows = check(await req.limit(1000)) as unknown as (Product & { category: { name: string } | null; variants: Variant[] })[];
-      return rows.map(({ category, ...p }) => ({
+      const rows = check(await req.limit(1000)) as unknown as (Product & { category: { name: string } | null; variants: Variant[]; images: RawImage[] })[];
+      return rows.map(({ category, images, ...p }) => ({
         ...p,
+        images: withUrls(images),
         category_name: category?.name ?? null,
         variants: [...p.variants].sort((a, b) => a.sort_order - b.sort_order),
       }));
@@ -331,7 +332,27 @@ export async function createSupabaseRepos(): Promise<{ store: StoreRepository; a
       const last = check(
         await sb.from("product_variants").select("sort_order").eq("product_id", productId).order("sort_order", { ascending: false }).limit(1),
       ) as { sort_order: number }[];
-      check(await sb.from("product_variants").insert({ ...input, product_id: productId, sort_order: (last[0]?.sort_order ?? -1) + 1 }));
+      const row = check(
+        await sb.from("product_variants").insert({ ...input, product_id: productId, sort_order: (last[0]?.sort_order ?? -1) + 1 }).select("id").single(),
+      ) as { id: string };
+      return row.id;
+    },
+    async getVariantCosts(variantIds) {
+      if (!variantIds.length) return {};
+      const res = await sb.from("variant_costs").select("variant_id, cost, margin_pct").in("variant_id", variantIds);
+      // Si todavía no se corrió la migración de costos, el panel sigue andando sin costos.
+      if (res.error?.code === "42P01" || res.error?.code === "PGRST205") return {};
+      const rows = check(res) as { variant_id: string; cost: number; margin_pct: number | string | null }[];
+      return Object.fromEntries(rows.map((r) => [r.variant_id, { cost: r.cost, margin_pct: r.margin_pct === null ? null : Number(r.margin_pct) }]));
+    },
+    async setVariantCost(variantId, cost) {
+      if (!cost) {
+        const res = await sb.from("variant_costs").delete().eq("variant_id", variantId);
+        if (res.error?.code === "42P01" || res.error?.code === "PGRST205") return;
+        check(res);
+        return;
+      }
+      check(await sb.from("variant_costs").upsert({ variant_id: variantId, cost: cost.cost, margin_pct: cost.margin_pct, updated_at: new Date().toISOString() }));
     },
     async updateVariant(id, input) {
       check(await sb.from("product_variants").update(input).eq("id", id));

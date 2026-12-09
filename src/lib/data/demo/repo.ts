@@ -31,7 +31,7 @@ import {
   type ServerOrder,
 } from "@/lib/types";
 import { qualifiesForFreeShipping } from "@/lib/shipping";
-import { StoreError, type AdminRepository, type StoreRepository } from "@/lib/data/types";
+import { StoreError, type AdminRepository, type StoreRepository, type VariantCost } from "@/lib/data/types";
 import { buildCard, matchesSearch, productSearchText, sortCards } from "@/lib/data/shared";
 import { mergeCartItems } from "@/lib/validation";
 import { assertPaymentChange, assertStatusChange } from "@/lib/orders";
@@ -60,6 +60,7 @@ type DemoData = {
   purchase_receipts: { id: string; purchase_order_id: string; receipt_key: string; note: string | null; actor_email: string | null; created_at: string }[];
   quality_claims: QualityClaim[];
   next_po_number: number;
+  variant_costs?: Record<string, VariantCost>;
 };
 
 type DemoPO = {
@@ -618,6 +619,7 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
             ...p,
             category_name: catOf(d, p)?.name ?? null,
             variants: d.variants.filter((v) => v.product_id === p.id).sort((a, b) => a.sort_order - b.sort_order),
+            images: d.images.filter((i) => i.product_id === p.id).sort((a, b) => a.sort_order - b.sort_order),
           })),
       ),
 
@@ -692,8 +694,22 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
         const id = randomUUID();
         d.variants.push({ id, product_id: productId, sort_order: sort, ...input, stock: 0 });
         if (input.stock > 0) applyMovement(d, { variantId: id, qty: input.stock, kind: "inicial", key: `inicial:${id}`, note: "Stock inicial", actor });
+        return id;
       });
     },
+
+    getVariantCosts: async (variantIds) => {
+      const d = await load();
+      const all = d.variant_costs ?? {};
+      return Object.fromEntries(variantIds.filter((id) => all[id]).map((id) => [id, all[id]]));
+    },
+
+    setVariantCost: async (variantId, cost) =>
+      write((d) => {
+        d.variant_costs ??= {};
+        if (cost) d.variant_costs[variantId] = cost;
+        else delete d.variant_costs[variantId];
+      }),
 
     updateVariant: async (id, input) => {
       const actor = await opts.getActorEmail();

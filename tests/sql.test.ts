@@ -55,6 +55,7 @@ beforeAll(async () => {
   await db.exec(readFileSync("supabase/migrations/20261122000000_fulfillment.sql", "utf8"));
   await db.exec(readFileSync("supabase/migrations/20261130000000_pagos_envios.sql", "utf8"));
   await db.exec(readFileSync("supabase/migrations/20261130010000_seguridad_panel.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261209000000_costos.sql", "utf8"));
   await db.exec(readFileSync("supabase/seed.sql", "utf8"));
   await db.exec(readFileSync("tests/fixtures/demo-products.sql", "utf8"));
   await db.exec(`update private.server_config set key_hash = encode(sha256(convert_to('${KEY}', 'UTF8')), 'hex')`);
@@ -401,5 +402,16 @@ describe("depósito (SQL)", () => {
     const pub = await as("anon", null, () => db.query<{ r: { tracking_number: string } }>(`select get_public_order($1::uuid) r`, [r.rows[0].r.public_token]));
     expect(pub.rows[0].r.tracking_number).toBe("CA1AR");
     await expect(as("authenticated", INTRUSO, () => db.query(`select admin_mark_packed($1)`, [id]))).rejects.toThrow(/FORBIDDEN/);
+  });
+});
+
+describe("costos privados (SQL)", () => {
+  it("solo los socios con 2FA ven y cargan costos; la tienda no", async () => {
+    const v = (await db.query<{ id: string }>(`select id from product_variants limit 1`)).rows[0].id;
+    await as("authenticated", ADMIN, () => db.query(`insert into variant_costs (variant_id, cost, margin_pct) values ($1, 1000000, 20)`, [v]));
+    expect((await as("authenticated", ADMIN, () => db.query(`select * from variant_costs`))).rows).toHaveLength(1);
+    await expect(as("anon", null, () => db.query(`select * from variant_costs`))).rejects.toThrow();
+    expect((await as("authenticated", INTRUSO, () => db.query(`select * from variant_costs`))).rows).toHaveLength(0);
+    expect((await as("authenticated", ADMIN, () => db.query(`select * from variant_costs`), "aal1")).rows).toHaveLength(0);
   });
 });

@@ -37,6 +37,7 @@ export default async function EditarProductoPage({ params, searchParams }: PageP
   if (!product) notFound();
   const offersByVariant = groupByVariant(offers);
   const simple = product.variants.length <= 1;
+  const costs = await repo.getVariantCosts(product.variants.map((v) => v.id));
   const supplierOptions = suppliers.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name }));
 
   return (
@@ -64,6 +65,7 @@ export default async function EditarProductoPage({ params, searchParams }: PageP
             categories={categories}
             product={product}
             variant={simple ? product.variants[0] : undefined}
+            cost={simple && product.variants[0] ? costs[product.variants[0].id] : null}
             withPrice={simple}
             submitText="Guardar cambios"
           />
@@ -104,7 +106,7 @@ export default async function EditarProductoPage({ params, searchParams }: PageP
                 </>
               )}
               <p className="mb-1 text-xs font-semibold text-carbon-700">Nuevo talle / color</p>
-              <VariantFields idPrefix="new" defaultPrice={product.variants[0]?.price} />
+              <VariantFields idPrefix="new" defaultPrice={product.variants[0]?.price} cost={product.variants[0] ? costs[product.variants[0].id] : null} />
               <div className="mt-3"><SubmitButton variant="secondary">+ Agregar talle / color</SubmitButton></div>
             </ActionForm>
           </details>
@@ -116,7 +118,7 @@ export default async function EditarProductoPage({ params, searchParams }: PageP
               {product.variants.map((v) => (
                 <div key={v.id} className={`rounded-md border p-3 ${v.active ? "border-carbon/10" : "border-dashed border-carbon/20 bg-crudo-100"}`}>
                   <ActionForm action={updateVariantAction.bind(null, v.id)}>
-                    <VariantFields variant={v} idPrefix={v.id} />
+                    <VariantFields variant={v} idPrefix={v.id} cost={costs[v.id]} />
                     <div className="mt-2 flex flex-wrap items-center gap-2">
                       <SubmitButton variant="small">Guardar</SubmitButton>
                       <ConfirmAction action={deleteVariantAction.bind(null, v.id)} label="Eliminar" className={btn.small} />
@@ -129,7 +131,7 @@ export default async function EditarProductoPage({ params, searchParams }: PageP
             <details className="mt-4 rounded-md border border-cuero/30 bg-crudo-100 p-3">
               <summary className="cursor-pointer text-sm font-semibold">+ Agregar otro talle / color</summary>
               <ActionForm action={createVariantAction.bind(null, product.id)} resetOnSuccess className="mt-3">
-                <VariantFields idPrefix="new" defaultPrice={product.variants[0]?.price} />
+                <VariantFields idPrefix="new" defaultPrice={product.variants[0]?.price} cost={product.variants[0] ? costs[product.variants[0].id] : null} />
                 <div className="mt-2"><SubmitButton variant="secondary">Agregar</SubmitButton></div>
               </ActionForm>
             </details>

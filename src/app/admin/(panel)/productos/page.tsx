@@ -14,7 +14,9 @@ export default async function ProductosAdminPage({ searchParams }: PageProps<"/a
   await requireAdmin();
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q : "";
-  const products = await (await getAdminRepo()).listProducts(q);
+  const repo = await getAdminRepo();
+  const products = await repo.listProducts(q);
+  const costs = await repo.getVariantCosts(products.flatMap((p) => p.variants.map((v) => v.id)));
   const demoCount = products.filter((p) => p.is_demo).length;
 
   return (
@@ -35,6 +37,8 @@ export default async function ProductosAdminPage({ searchParams }: PageProps<"/a
             <tr>
               <th className="px-4 py-3">Producto</th>
               <th className="px-4 py-3">Categoría</th>
+              <th className="px-4 py-3">Costo</th>
+              <th className="px-4 py-3">Ganancia</th>
               <th className="px-4 py-3">Precio</th>
               <th className="px-4 py-3 text-right">Stock total</th>
               <th className="px-4 py-3">Estado</th>
@@ -43,6 +47,7 @@ export default async function ProductosAdminPage({ searchParams }: PageProps<"/a
           <tbody className="divide-y divide-carbon/10">
             {products.map((p) => {
               const prices = p.variants.map((v) => v.price);
+              const first = p.variants[0];
               const stock = p.variants.filter((v) => v.active).reduce((s, v) => s + v.stock, 0);
               return (
                 <tr key={p.id} className="hover:bg-crudo-100">
@@ -52,7 +57,16 @@ export default async function ProductosAdminPage({ searchParams }: PageProps<"/a
                     <span className="block text-xs text-carbon-500">{p.variants.length} variante{p.variants.length === 1 ? "" : "s"}</span>
                   </td>
                   <td className="px-4 py-3 text-carbon-700">{p.category_name ?? "—"}</td>
-                  <td className="px-4 py-3 tabular-nums">
+                  <td className="px-4 py-3 tabular-nums text-carbon-700">{first && costs[first.id] ? formatPrice(costs[first.id].cost) : "—"}</td>
+                  <td className="px-4 py-3 tabular-nums text-carbon-700">
+                    {first && costs[first.id] ? (
+                      <>
+                        {costs[first.id].margin_pct !== null ? `${String(costs[first.id].margin_pct).replace(".", ",")} %` : ""}
+                        <span className="block text-xs text-campo">{formatPrice(first.price - costs[first.id].cost)}</span>
+                      </>
+                    ) : "—"}
+                  </td>
+                  <td className="px-4 py-3 tabular-nums font-semibold">
                     {prices.length ? (Math.min(...prices) === Math.max(...prices) ? formatPrice(prices[0]) : `${formatPrice(Math.min(...prices))} – ${formatPrice(Math.max(...prices))}`) : "—"}
                   </td>
                   <td className={`px-4 py-3 text-right tabular-nums ${stock === 0 ? "font-semibold text-punzo" : ""}`}>{stock}</td>

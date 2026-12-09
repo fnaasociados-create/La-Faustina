@@ -8,6 +8,7 @@ const items = [
   ["/admin/pedidos", "Pedidos"],
   ["/admin/deposito", "Depósito"],
   ["/admin/productos", "Productos"],
+  ["/admin/vitrina", "Vitrina (ganancia)"],
   ["/admin/stock", "Stock y precios"],
   ["/admin/proveedores", "Proveedores"],
   ["/admin/comparar", "Comparar precios"],

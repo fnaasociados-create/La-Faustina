@@ -3,6 +3,8 @@ import type { ActionState } from "@/app/admin/actions";
 import { ActionForm, SubmitButton } from "./action-form";
 import { field, label } from "@/components/ui/styles";
 import { centsToInput } from "@/lib/format";
+import type { VariantCost } from "@/lib/data/types";
+import { PriceCalc } from "./price-calc";
 
 const kgToInput = (g: number | null | undefined) => (g ? String(g / 1000).replace(".", ",") : "");
 
@@ -16,6 +18,7 @@ export function ProductForm({
   categories,
   product,
   variant,
+  cost,
   withPrice = true,
   submitText,
 }: {
@@ -24,6 +27,8 @@ export function ProductForm({
   product?: Product;
   /** Variante única del producto simple (vacía si es nuevo). */
   variant?: Variant;
+  /** Costo privado y % de la variante única. */
+  cost?: VariantCost | null;
   withPrice?: boolean;
   submitText: string;
 }) {
@@ -39,13 +44,12 @@ export function ProductForm({
 
         {withPrice && (
           <>
-            <div>
-              <label htmlFor="price" className={label}>Precio $ *</label>
-              <input id="price" name="price" required inputMode="decimal" defaultValue={centsToInput(variant?.price)} placeholder="25000" className={field} />
+            <div className="sm:col-span-2">
+              <PriceCalc idPrefix="p" price={variant?.price} cost={cost?.cost} margin={cost?.margin_pct ?? null} />
             </div>
-            <div>
+            <div className="sm:col-span-2">
               <label htmlFor="stock" className={label}>Stock (cuántos tenés) *</label>
-              <input id="stock" name="stock" required type="number" min={0} step={1} defaultValue={variant?.stock ?? 1} className={field} />
+              <input id="stock" name="stock" required type="number" min={0} step={1} defaultValue={variant?.stock ?? 1} className={`${field} max-w-40`} />
             </div>
           </>
         )}
