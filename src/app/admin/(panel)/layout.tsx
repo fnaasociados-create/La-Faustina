@@ -25,7 +25,7 @@ export default async function PanelLayout({ children }: LayoutProps<"/admin">) {
             <span className="block text-xs text-crudo/60">{admin.email}</span>
           </p>
           <div className="flex gap-3">
-            <Link href="/" target="_blank" className="text-crudo/80 underline-offset-4 hover:underline">Ver tienda ↗</Link>
+            <a href={process.env.SITE_URL?.trim() || "/"} target="_blank" rel="noopener" className="text-crudo/80 underline-offset-4 hover:underline">Ver tienda ↗</a>
             <form action={logoutAction}>
               <button className="text-crudo/80 underline-offset-4 hover:underline">Salir</button>
             </form>
