@@ -16,7 +16,7 @@ export function Footer({ categories, settings }: { categories: Category[]; setti
     <footer className="bg-negro-800 text-crudo-100">
       <div className={`${container} grid gap-12 py-16 md:grid-cols-[1.3fr_1fr_1fr_1fr]`}>
         <div className="space-y-5">
-          <Logo light />
+          <Logo light titulo />
           <p className="max-w-64 font-display text-lg italic leading-snug text-crudo-100/80">
             Mates, cuchillos y cuero elegidos a mano, despachados desde {site.origin}.
           </p>
