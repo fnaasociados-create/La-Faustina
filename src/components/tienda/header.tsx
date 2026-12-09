@@ -11,7 +11,7 @@ export function Header({ categories }: { categories: Category[] }) {
     <header className="encabezado sticky top-0 z-40 text-crudo-100">
       <div className={`${container} relative flex h-16 items-center gap-2`}>
         <MobileMenu categories={categories} />
-        <Logo light className="flota absolute left-1/2 -translate-x-1/2" />
+        <Logo light titulo className="flota absolute left-1/2 -translate-x-1/2" />
         <div className="ml-auto flex items-center">
           <SearchButton />
           <CartButton />

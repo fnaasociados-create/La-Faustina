@@ -15,7 +15,7 @@ export default async function PanelLayout({ children }: LayoutProps<"/admin">) {
     <div className="flex min-h-screen flex-col bg-crudo-100 lg:flex-row">
       <aside className="flex flex-col gap-4 bg-cuero p-4 text-crudo lg:sticky lg:top-0 lg:h-screen lg:w-60 lg:shrink-0">
         <div className="flex items-center justify-between lg:block">
-          <Link href="/admin" className="font-marca text-xl font-semibold">{site.name}</Link>
+          <Link href="/admin" className="font-display text-xl font-semibold">{site.name}</Link>
           <p className="text-xs uppercase tracking-[0.2em] text-crudo/60 lg:mt-1">Panel de gestión</p>
         </div>
         <AdminNav />
