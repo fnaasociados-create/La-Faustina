@@ -816,3 +816,100 @@ export async function deleteCompraItemAction(id: string): Promise<ActionState> {
     return "Quitado.";
   });
 }
+
+// ---------- proveedores de un producto (versión simple) ----------
+
+/** Busca el proveedor por nombre (sin importar mayúsculas) o lo crea con lo mínimo. */
+async function supplierByName(name: string, whatsapp: string) {
+  const repo = await getAdminRepo();
+  const clean = name.trim().slice(0, 120);
+  if (clean.length < 2) invalid("Poné el nombre del proveedor.");
+  const found = (await repo.listSuppliers()).find((s) => s.name.trim().toLowerCase() === clean.toLowerCase());
+  if (found) {
+    if (whatsapp && !found.whatsapp) {
+      const upd = supplierSchema.safeParse({ ...found, whatsapp });
+      if (upd.success) await repo.updateSupplier(found.id, upd.data);
+    }
+    return found.id;
+  }
+  const parsed = supplierSchema.safeParse({
+    name: clean, kind: "proveedor", shipping_cost: null, commercial_terms: "", warranty: "", contact_name: "",
+    whatsapp, email: "", city: "", province: "", cuit: "", payment_terms: "", lead_time_days: null,
+    min_order: "", rating: null, notes: "", active: true,
+  });
+  if (!parsed.success) invalid(zodMessage(parsed.error));
+  return (await repo.createSupplier(parsed.data)).id;
+}
+
+function parseSimpleOffer(fd: FormData, supplierId: string) {
+  const cost = parsePriceToCents(str(fd, "cost"));
+  if (cost === null) invalid("Costo inválido. Ejemplo: 8500 o 8.500,50");
+  const parsed = offerSchema.safeParse({
+    supplier_id: supplierId,
+    variant_id: str(fd, "variant_id"),
+    supplier_sku: "",
+    description: "",
+    cost,
+    min_qty: null,
+    quality: optInt(fd, "quality"),
+    lead_time_days: null,
+    notes: str(fd, "notes"),
+    finish: "",
+    material: "",
+    active: bool(fd, "active"),
+  });
+  if (!parsed.success) invalid(zodMessage(parsed.error));
+  if (!parsed.data.variant_id) invalid("Falta el producto.");
+  return parsed.data;
+}
+
+export async function addProductSupplierAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const phone = str(fd, "supplier_phone").trim().slice(0, 40);
+    if (phone && !/^[\d\s()+-]*$/.test(phone)) invalid("Teléfono: solo números, espacios y + ( ) -.");
+    const supplierId = await supplierByName(str(fd, "supplier_name"), phone);
+    await (await getAdminRepo()).createOffer(parseSimpleOffer(fd, supplierId));
+    return "Proveedor agregado.";
+  });
+}
+
+export async function updateProductSupplierAction(offerId: string, supplierId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    await (await getAdminRepo()).updateOffer(offerId, parseSimpleOffer(fd, supplierId));
+  });
+}
+
+/** Toma el costo de ese proveedor como costo del producto (mantiene el % cargado). */
+export async function useOfferCostAction(offerId: string): Promise<ActionState> {
+  return run(async () => {
+    const offer = await findOffer(offerId);
+    if (!offer.variant_id) invalid("Esta opción no está vinculada a un producto.");
+    const repo = await getAdminRepo();
+    const current = (await repo.getVariantCosts([offer.variant_id]))[offer.variant_id];
+    await repo.setVariantCost(offer.variant_id, { cost: offer.cost, margin_pct: current?.margin_pct ?? null });
+    return `Ahora el costo es el de ${offer.supplier_name}.`;
+  });
+}
+
+/** Suma esa opción (producto + proveedor + costo) a un pedido de compra. */
+export async function addOfferToCompraAction(offerId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const compraId = str(fd, "compra_id");
+    if (!compraId) invalid("Elegí a qué pedido de compra sumarlo (o creá uno en Compras).");
+    const qty = Number(str(fd, "qty"));
+    if (!Number.isInteger(qty) || qty < 1 || qty > 100000) invalid("Cantidad inválida.");
+    const repo = await getAdminRepo();
+    const offer = await findOffer(offerId);
+    const supplier = (await repo.listSuppliers()).find((s) => s.id === offer.supplier_id);
+    const name = offer.product_name ? `${offer.product_name}${offer.variant_name && offer.variant_name !== "Único" ? ` (${offer.variant_name})` : ""}` : offer.description;
+    await repo.addCompraItem(compraId, {
+      product_name: name.slice(0, 160),
+      supplier_name: offer.supplier_name,
+      supplier_phone: supplier?.whatsapp ?? "",
+      qty,
+      unit_cost: offer.cost,
+      sale_price: offer.variant_price,
+    });
+    return "Sumado al pedido de compra.";
+  });
+}

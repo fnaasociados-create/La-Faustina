@@ -9,16 +9,13 @@ import {
 } from "@/app/admin/actions";
 import { PageHeader } from "@/components/admin/page-header";
 import { ProductForm } from "@/components/admin/product-form";
+import { ProductSuppliers } from "@/components/admin/product-suppliers";
 import { VariantFields } from "@/components/admin/variant-fields";
 import { ActionForm, ConfirmAction, SubmitButton } from "@/components/admin/action-form";
 import { ImageUploader } from "@/components/admin/image-uploader";
 import { DemoBadge } from "@/components/ui/badges";
 import { btn, field } from "@/components/ui/styles";
-import { OfferComparison } from "@/components/admin/offer-comparison";
-import { OfferFields } from "@/components/admin/offer-fields";
-import { adjustStockAction, createOfferAction } from "@/app/admin/actions";
-import { groupByVariant, parseWeights, recommend } from "@/lib/suppliers";
-import { formatPrice } from "@/lib/format";
+import { adjustStockAction } from "@/app/admin/actions";
 
 export const metadata = { title: "Editar producto" };
 
@@ -26,19 +23,16 @@ export default async function EditarProductoPage({ params, searchParams }: PageP
   await requireAdmin();
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const repo = await getAdminRepo();
-  const [product, categories, offers, suppliers, settings] = await Promise.all([
+  const [product, categories, offers, suppliers] = await Promise.all([
     repo.getProduct(id),
     repo.listCategories(),
     repo.listOffers({ productId: id }),
     repo.listSuppliers(),
-    repo.getSettings(),
   ]);
-  const weights = parseWeights(settings.reco_weights);
   if (!product) notFound();
-  const offersByVariant = groupByVariant(offers);
   const simple = product.variants.length <= 1;
   const costs = await repo.getVariantCosts(product.variants.map((v) => v.id));
-  const supplierOptions = suppliers.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name }));
+  const compras = await repo.listCompras().catch(() => []);
 
   return (
     <>
@@ -149,40 +143,7 @@ export default async function EditarProductoPage({ params, searchParams }: PageP
           </details>
         )}
 
-        <details className="rounded-lg border border-carbon/10 bg-white p-5">
-          <summary className="cursor-pointer text-lg font-semibold">Proveedores y costos (privado, opcional)</summary>
-          <p className="mb-4 mt-2 text-sm text-carbon-500">Comparación de quién nos vende cada variante. Información privada, no se muestra en la tienda.</p>
-          {product.variants.length === 0 && <p className="text-sm text-carbon-500">Primero cargá una variante.</p>}
-          <div className="space-y-6">
-            {product.variants.map((v) => {
-              const list = offersByVariant.get(v.id) ?? [];
-              return (
-                <div key={v.id}>
-                  <p className="mb-2 text-sm font-medium">{v.name} <span className="font-normal text-carbon-500">· precio de venta {formatPrice(v.price)}</span></p>
-                  {list.length ? <OfferComparison offers={list} price={v.price} reco={recommend(list, weights)} orderable /> : <p className="text-sm text-carbon-500">Sin proveedores cargados.</p>}
-                </div>
-              );
-            })}
-          </div>
-          {product.variants.length > 0 && (
-            <details className="mt-5 rounded-md border border-cuero/30 bg-crudo-100 p-3">
-              <summary className="cursor-pointer text-sm font-semibold">+ Agregar oferta de un proveedor</summary>
-              {supplierOptions.length ? (
-                <ActionForm action={createOfferAction} resetOnSuccess className="mt-3">
-                  <OfferFields
-                    idPrefix="prod-offer"
-                    suppliers={supplierOptions}
-                    variantGroups={[{ product: product.name, variants: product.variants.map((v) => ({ id: v.id, name: v.name })) }]}
-                    variantId={product.variants[0].id}
-                  />
-                  <div className="mt-3"><SubmitButton variant="secondary">Agregar oferta</SubmitButton></div>
-                </ActionForm>
-              ) : (
-                <p className="mt-2 text-sm text-carbon-500">Primero cargá un proveedor en <Link href="/admin/proveedores" className="text-cuero underline">Proveedores</Link>.</p>
-              )}
-            </details>
-          )}
-        </details>
+        <ProductSuppliers variants={product.variants} offers={offers} suppliers={suppliers} costs={costs} compras={compras} />
 
         <section className="rounded-lg border border-punzo/30 bg-white p-5">
           <h2 className="font-display font-semibold text-xl">Eliminar producto</h2>

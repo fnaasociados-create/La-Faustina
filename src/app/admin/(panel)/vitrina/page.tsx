@@ -19,6 +19,7 @@ export default async function VitrinaPage() {
   const repo = await getAdminRepo();
   const products = await repo.listProducts();
   const costs = await repo.getVariantCosts(products.flatMap((p) => p.variants.map((v) => v.id)));
+  const offers = await repo.listOffers().catch(() => []);
 
   // Totales del stock actual (solo variantes a la venta).
   let stockUnits = 0;
@@ -109,6 +110,18 @@ export default async function VitrinaPage() {
                         </div>
                       );
                     })}
+                    {(() => {
+                      const mine = offers.filter((o) => o.product_id === p.id);
+                      if (!mine.length) return null;
+                      const withStock = mine.filter((o) => o.active);
+                      const best = withStock.length ? Math.min(...withStock.map((o) => o.cost)) : null;
+                      return (
+                        <p className="border-t border-carbon/10 pt-1 text-carbon-500">
+                          {mine.length} proveedor{mine.length === 1 ? "" : "es"}
+                          {best !== null ? <> · más barato con stock <strong className="text-carbon-700">{formatPrice(best)}</strong></> : " · ninguno con stock"}
+                        </p>
+                      );
+                    })()}
                   </div>
                 </div>
               </Link>
