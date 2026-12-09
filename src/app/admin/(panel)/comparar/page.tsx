@@ -2,93 +2,118 @@ import Link from "next/link";
 import { getAdminRepo } from "@/lib/data";
 import { requireAdmin } from "@/lib/auth";
 import { formatPrice } from "@/lib/format";
-import { groupByVariant, parseWeights, recommend } from "@/lib/suppliers";
-import { UnlinkedOffers } from "@/components/admin/unlinked-offers";
 import { PageHeader } from "@/components/admin/page-header";
-import { OfferComparison } from "@/components/admin/offer-comparison";
-import { btn, field } from "@/components/ui/styles";
+import type { OfferWithContext } from "@/lib/types";
 
 export const metadata = { title: "Comparar precios" };
 
-export default async function CompararPage({ searchParams }: PageProps<"/admin/comparar">) {
+const stars = (n: number | null) => (n ? "★".repeat(n) + "☆".repeat(5 - n) : "—");
+const pct = (gain: number, cost: number) => (cost > 0 ? `${String(Math.round((gain / cost) * 1000) / 10).replace(".", ",")} %` : "—");
+
+/**
+ * Comparación simple: el mismo producto de varios proveedores. Dice quién lo
+ * vende más barato y quién tiene mejor calidad (según la que cargaron), y cuánto
+ * ganan con cada uno al precio de venta fijo.
+ */
+export default async function CompararPage() {
   await requireAdmin();
-  const sp = await searchParams;
-  const categoria = typeof sp.categoria === "string" ? sp.categoria : "";
   const repo = await getAdminRepo();
-  const [categories, products, offers, settings] = await Promise.all([
-    repo.listCategories(),
-    repo.listProducts(),
-    repo.listOffers(categoria ? { categoryId: categoria } : {}),
-    repo.getSettings(),
-  ]);
-  const weights = parseWeights(settings.reco_weights);
-  const variantOptions = products.flatMap((p) => p.variants.map((v) => ({ id: v.id, product: p.name, variant: v.name })));
-  const byVariant = groupByVariant(offers);
-  const rows = products
-    .filter((p) => !categoria || p.category_id === categoria)
-    .flatMap((p) => p.variants.map((v) => ({ p, v, offers: byVariant.get(v.id) ?? [] })))
-    .filter((r) => r.offers.length);
-  const unlinked = byVariant.get("sin-vincular") ?? [];
-  const withoutSupplier = products
-    .filter((p) => !categoria || p.category_id === categoria)
-    .flatMap((p) => p.variants.filter((v) => !byVariant.has(v.id)).map((v) => `${p.name} · ${v.name}`));
+  const offers = (await repo.listOffers()).filter((o) => o.variant_id && o.product_id);
+
+  // Agrupar por producto + talle.
+  const groups = new Map<string, OfferWithContext[]>();
+  for (const o of offers) {
+    const key = o.variant_id!;
+    groups.set(key, [...(groups.get(key) ?? []), o]);
+  }
+  const list = [...groups.values()].sort((a, b) => (a[0].product_name ?? "").localeCompare(b[0].product_name ?? "", "es"));
 
   return (
     <>
       <PageHeader
         title="Comparar precios"
-        description="Por cada producto: todas las ofertas, cuál conviene (no solo por precio) y botón para sumarlo al pedido del proveedor."
-        actions={
-          <div className="flex gap-2">
-            <Link href="/admin/proveedores" className={btn.small}>Proveedores</Link>
-            <Link href="/admin/compras" className={btn.small}>Órdenes de compra</Link>
-            <a href={`/admin/comparar/csv${categoria ? `?categoria=${categoria}` : ""}`} className={btn.small}>Descargar CSV</a>
-          </div>
-        }
+        description="El mismo producto de distintos proveedores: quién lo vende más barato y quién tiene mejor calidad. El precio de venta queda fijo."
       />
-      <form className="mb-6 flex flex-wrap gap-2">
-        <select name="categoria" defaultValue={categoria} className={`${field} max-w-xs`} aria-label="Categoría">
-          <option value="">Todas las categorías</option>
-          {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-        <button className="rounded-md bg-cuero px-4 text-sm font-semibold text-crudo">Filtrar</button>
-      </form>
 
-      <div className="space-y-4">
-        {rows.map(({ p, v, offers }) => (
-          <section key={v.id} className="rounded-lg border border-carbon/10 bg-white p-5">
-            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-lg font-semibold">
-                <Link href={`/admin/productos/${p.id}`} className="hover:text-cuero">{p.name}</Link>
-                <span className="font-normal text-carbon-500"> · {v.name}</span>
-              </h2>
-              <span className="text-sm text-carbon-500">Nuestro precio: <span className="font-semibold text-carbon tabular-nums">{formatPrice(v.price)}</span></span>
-            </div>
-            <OfferComparison offers={offers} price={v.price} reco={recommend(offers, weights)} orderable />
-          </section>
-        ))}
-        {!rows.length && <p className="rounded-lg border border-dashed border-carbon/20 bg-white p-8 text-center text-sm text-carbon-500">No hay ofertas cargadas para estos productos.</p>}
+      {list.length === 0 ? (
+        <p className="text-carbon-500">
+          Todavía no cargaste proveedores. Entrá a un producto y, en <strong>¿A quién se lo compramos?</strong>, agregá cada proveedor con su precio y calidad.
+        </p>
+      ) : (
+        <div className="space-y-5">
+          {list.map((rows) => {
+            const first = rows[0];
+            const price = first.variant_price ?? 0;
+            const sorted = [...rows].sort((a, b) => Number(b.active) - Number(a.active) || a.cost - b.cost);
+            const withStock = sorted.filter((o) => o.active);
+            const cheapest = withStock[0];
+            const dearest = withStock.at(-1);
+            const bestQ = [...withStock].sort((a, b) => (b.quality ?? 0) - (a.quality ?? 0) || a.cost - b.cost)[0];
+            const name = `${first.product_name}${first.variant_name && first.variant_name !== "Único" ? ` · ${first.variant_name}` : ""}`;
+            return (
+              <section key={first.variant_id} className="overflow-hidden rounded-lg border border-carbon/10 bg-white">
+                <header className="flex flex-wrap items-baseline justify-between gap-2 bg-crudo-200/60 px-4 py-3">
+                  <Link href={`/admin/productos/${first.product_id}`} className="font-semibold hover:underline">{name}</Link>
+                  <span className="text-sm">Lo vendemos a <strong className="tabular-nums">{formatPrice(price)}</strong></span>
+                </header>
 
-        {unlinked.length > 0 && !categoria && (
-          <section className="rounded-lg border border-carbon/10 bg-white p-5">
-            <h2 className="mb-1 text-lg font-semibold">Ofertas sin vincular</h2>
-            <p className="mb-3 text-sm text-carbon-500">
-              Productos que ofrecen los proveedores y todavía no están vinculados a nuestro catálogo. Si es el mismo producto con otro nombre,
-              vinculalo; si es nuevo, creá un producto borrador (queda oculto en la tienda hasta que lo publiques).
-            </p>
-            <UnlinkedOffers offers={unlinked} variants={variantOptions} />
-          </section>
-        )}
+                <div className="space-y-1 px-4 py-3 text-sm">
+                  {withStock.length === 0 ? (
+                    <p className="font-medium text-punzo">Ningún proveedor tiene stock ahora.</p>
+                  ) : (
+                    <>
+                      {withStock.length > 1 && cheapest && dearest && cheapest.cost < dearest.cost ? (
+                        <p>💲 <strong>{cheapest.supplier_name}</strong> tiene mejor precio: {formatPrice(dearest.cost - cheapest.cost)} menos que {dearest.supplier_name}.</p>
+                      ) : withStock.length > 1 ? (
+                        <p>💲 Todos con stock lo venden al mismo precio.</p>
+                      ) : (
+                        <p>💲 Solo <strong>{cheapest!.supplier_name}</strong> tiene stock.</p>
+                      )}
+                      {withStock.length > 1 && bestQ?.quality ? (
+                        <p>⭐ <strong>{bestQ.supplier_name}</strong> es el de mejor calidad ({stars(bestQ.quality)}).</p>
+                      ) : null}
+                      {withStock.length > 1 && cheapest && bestQ && cheapest.id === bestQ.id && bestQ.quality ? (
+                        <p className="font-semibold text-campo">✓ {cheapest.supplier_name} es el más barato y el de mejor calidad.</p>
+                      ) : null}
+                    </>
+                  )}
+                </div>
 
-        {withoutSupplier.length > 0 && (
-          <details className="rounded-lg border border-carbon/10 bg-white p-5">
-            <summary className="cursor-pointer text-sm font-medium">{withoutSupplier.length} variantes sin ningún proveedor cargado</summary>
-            <ul className="mt-3 columns-1 text-sm text-carbon-700 sm:columns-2">
-              {withoutSupplier.map((n) => <li key={n}>{n}</li>)}
-            </ul>
-          </details>
-        )}
-      </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead className="text-left text-xs uppercase tracking-wide text-carbon-500">
+                      <tr className="border-t border-carbon/10">
+                        <th className="px-4 py-2">Proveedor</th>
+                        <th className="px-4 py-2">Nos lo vende a</th>
+                        <th className="px-4 py-2">Calidad</th>
+                        <th className="px-4 py-2">Ganamos (a {formatPrice(price)})</th>
+                        <th className="px-4 py-2">Stock</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sorted.map((o) => {
+                        const gain = price - o.cost;
+                        return (
+                          <tr key={o.id} className={`border-t border-carbon/5 ${o.active ? "" : "text-carbon-500"}`}>
+                            <td className="px-4 py-2 font-medium">
+                              {o.supplier_name}
+                              {o.notes && <span className="block text-xs font-normal text-carbon-500">{o.notes}</span>}
+                            </td>
+                            <td className={`px-4 py-2 tabular-nums ${o.id === cheapest?.id ? "font-semibold text-campo" : ""}`}>{formatPrice(o.cost)}</td>
+                            <td className="px-4 py-2 text-cuero">{stars(o.quality)}</td>
+                            <td className={`px-4 py-2 tabular-nums ${gain < 0 ? "text-punzo" : ""}`}>{formatPrice(gain)} <span className="text-xs text-carbon-500">({pct(gain, o.cost)})</span></td>
+                            <td className="px-4 py-2">{o.active ? "Sí" : <span className="text-punzo">No</span>}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
     </>
   );
 }

@@ -47,6 +47,18 @@ export function PriceCalc({
     setPriceTxt(centsToInput(Math.max(0, cents)));
   }
 
+  /** El precio de venta es fijo: si cambia el costo, se ajusta el %; solo si no hay precio, se calcula. */
+  function onCost(v: string) {
+    setCostTxt(v);
+    const cc = parsePriceToCents(v);
+    const pr = parsePriceToCents(priceTxt);
+    if (pr !== null && pr > 0) {
+      if (cc) setPctTxt(pctToInput(Math.round(((pr - cc) / cc) * 1000) / 10));
+    } else {
+      recalcPrice(v, pctTxt);
+    }
+  }
+
   function onPrice(v: string) {
     setPriceTxt(v);
     const cc = parsePriceToCents(costTxt);
@@ -69,7 +81,7 @@ export function PriceCalc({
             name="cost"
             inputMode="decimal"
             value={costTxt}
-            onChange={(e) => { setCostTxt(e.target.value); recalcPrice(e.target.value, pctTxt); }}
+            onChange={(e) => onCost(e.target.value)}
             placeholder={priceRequired ? "Opcional" : "10000"}
             required={!priceRequired}
             className={field}
@@ -104,7 +116,7 @@ export function PriceCalc({
       <p className="text-xs text-carbon-500">
         {gain !== null
           ? <>Ganás <strong className={gain < 0 ? "text-punzo" : "text-campo"}>{formatPrice(gain)}</strong> por unidad. El costo solo lo ven ustedes.</>
-          : "Poné el costo y el % de ganancia y el precio se calcula solo."}
+          : "Poné el costo y el % de ganancia y el precio se calcula solo. Si después cambia el costo, el precio queda fijo y se ajusta el %."}
       </p>
     </div>
   );

@@ -885,9 +885,11 @@ export async function useOfferCostAction(offerId: string): Promise<ActionState> 
     const offer = await findOffer(offerId);
     if (!offer.variant_id) invalid("Esta opción no está vinculada a un producto.");
     const repo = await getAdminRepo();
-    const current = (await repo.getVariantCosts([offer.variant_id]))[offer.variant_id];
-    await repo.setVariantCost(offer.variant_id, { cost: offer.cost, margin_pct: current?.margin_pct ?? null });
-    return `Ahora el costo es el de ${offer.supplier_name}.`;
+    // El precio de venta NO cambia: se recalcula el % de ganancia con el costo nuevo.
+    const price = offer.variant_price;
+    const margin = price !== null && offer.cost > 0 ? Math.round(((price - offer.cost) / offer.cost) * 10000) / 100 : null;
+    await repo.setVariantCost(offer.variant_id, { cost: offer.cost, margin_pct: margin });
+    return `Ahora el costo es el de ${offer.supplier_name}. El precio de venta no cambió.`;
   });
 }
 
