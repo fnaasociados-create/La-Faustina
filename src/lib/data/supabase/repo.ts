@@ -28,6 +28,10 @@ import {
   type PackingOrder,
   type MarkPaidResult,
   type ServerOrder,
+  Compra,
+  CompraDetail,
+  CompraItem,
+  CompraSummary,
 } from "@/lib/types";
 import { serverKey } from "@/lib/server-key";
 import { site } from "@/config/site";
@@ -344,6 +348,63 @@ export async function createSupabaseRepos(): Promise<{ store: StoreRepository; a
       if (res.error?.code === "42P01" || res.error?.code === "PGRST205") return {};
       const rows = check(res) as { variant_id: string; cost: number; margin_pct: number | string | null }[];
       return Object.fromEntries(rows.map((r) => [r.variant_id, { cost: r.cost, margin_pct: r.margin_pct === null ? null : Number(r.margin_pct) }]));
+    },
+    // ---------- Compras simples ----------
+    async listCompras() {
+      const rows = check(
+        await sb.from("compras").select("id,name,status,note,created_at,updated_at, items:compra_items(qty,unit_cost,sale_price)").order("created_at", { ascending: false }).limit(200),
+      ) as unknown as (Compra & { items: { qty: number; unit_cost: number; sale_price: number | null }[] })[];
+      return rows.map(({ items, ...c }): CompraSummary => ({
+        ...c,
+        items: items.length,
+        units: items.reduce((s, i) => s + i.qty, 0),
+        total_cost: items.reduce((s, i) => s + i.qty * i.unit_cost, 0),
+        total_sale: items.reduce((s, i) => s + i.qty * (i.sale_price ?? 0), 0),
+      }));
+    },
+    async getCompra(id) {
+      const row = check(
+        await sb.from("compras").select("id,name,status,note,created_at,updated_at, items:compra_items(*)").eq("id", id).maybeSingle(),
+      ) as unknown as (Compra & { items: CompraItem[] }) | null;
+      if (!row) return null;
+      return { ...row, items: [...row.items].sort((a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at)) } as CompraDetail;
+    },
+    async createCompra(name) {
+      return (check(await sb.from("compras").insert({ name }).select("id").single()) as { id: string }).id;
+    },
+    async updateCompra(id, input) {
+      check(await sb.from("compras").update({ ...input, updated_at: new Date().toISOString() }).eq("id", id));
+    },
+    async deleteCompra(id) {
+      check(await sb.from("compras").delete().eq("id", id));
+    },
+    async duplicateCompra(id, name) {
+      const src = await admin.getCompra(id);
+      if (!src) throw new StoreError("NOT_FOUND", "Pedido de compra inexistente.");
+      const newId = await admin.createCompra(name);
+      if (src.items.length) {
+        check(
+          await sb.from("compra_items").insert(
+            src.items.map((i, n) => ({
+              compra_id: newId, product_name: i.product_name, supplier_name: i.supplier_name, supplier_phone: i.supplier_phone,
+              qty: i.qty, unit_cost: i.unit_cost, sale_price: i.sale_price, sort_order: n,
+            })),
+          ),
+        );
+      }
+      return newId;
+    },
+    async addCompraItem(compraId, input) {
+      const last = check(
+        await sb.from("compra_items").select("sort_order").eq("compra_id", compraId).order("sort_order", { ascending: false }).limit(1),
+      ) as { sort_order: number }[];
+      check(await sb.from("compra_items").insert({ ...input, compra_id: compraId, sort_order: (last[0]?.sort_order ?? -1) + 1 }));
+    },
+    async updateCompraItem(id, input) {
+      check(await sb.from("compra_items").update(input).eq("id", id));
+    },
+    async deleteCompraItem(id) {
+      check(await sb.from("compra_items").delete().eq("id", id));
     },
     async setVariantCost(variantId, cost) {
       if (!cost) {

@@ -29,6 +29,10 @@ import type {
   PackingOrder,
   MarkPaidResult,
   ServerOrder,
+  CompraDetail,
+  CompraItemInput,
+  CompraStatus,
+  CompraSummary,
 } from "@/lib/types";
 import type {
   CategoryInput,
@@ -109,6 +113,17 @@ export interface AdminRepository {
   /** Costos privados (en centavos) y % de ganancia, por variante. */
   getVariantCosts(variantIds: string[]): Promise<Record<string, VariantCost>>;
   setVariantCost(variantId: string, cost: VariantCost | null): Promise<void>;
+
+  // Compras simples
+  listCompras(): Promise<CompraSummary[]>;
+  getCompra(id: string): Promise<CompraDetail | null>;
+  createCompra(name: string): Promise<string>;
+  updateCompra(id: string, input: { name: string; status: CompraStatus; note: string }): Promise<void>;
+  deleteCompra(id: string): Promise<void>;
+  duplicateCompra(id: string, name: string): Promise<string>;
+  addCompraItem(compraId: string, input: CompraItemInput): Promise<void>;
+  updateCompraItem(id: string, input: CompraItemInput): Promise<void>;
+  deleteCompraItem(id: string): Promise<void>;
   updateVariant(id: string, input: VariantInput): Promise<void>;
   deleteVariant(id: string): Promise<void>;
   bulkUpdateStock(updates: StockUpdate[]): Promise<void>;

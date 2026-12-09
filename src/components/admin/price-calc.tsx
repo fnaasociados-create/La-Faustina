@@ -23,12 +23,17 @@ export function PriceCalc({
   cost,
   margin,
   compact = false,
+  priceRequired = true,
+  unitLabel = "",
 }: {
   idPrefix: string;
   price?: number | null;
   cost?: number | null;
   margin?: number | null;
   compact?: boolean;
+  priceRequired?: boolean;
+  /** Ej.: " c/u" para las compras. */
+  unitLabel?: string;
 }) {
   const [costTxt, setCostTxt] = useState(centsToInput(cost));
   const [pctTxt, setPctTxt] = useState(pctToInput(margin));
@@ -58,14 +63,15 @@ export function PriceCalc({
     <div className="space-y-1">
       <div className="grid grid-cols-3 gap-2">
         <div>
-          <label htmlFor={`${idPrefix}-cost`} className={lbl}>Costo $</label>
+          <label htmlFor={`${idPrefix}-cost`} className={lbl}>Costo{unitLabel} $</label>
           <input
             id={`${idPrefix}-cost`}
             name="cost"
             inputMode="decimal"
             value={costTxt}
             onChange={(e) => { setCostTxt(e.target.value); recalcPrice(e.target.value, pctTxt); }}
-            placeholder="Opcional"
+            placeholder={priceRequired ? "Opcional" : "10000"}
+            required={!priceRequired}
             className={field}
           />
         </div>
@@ -82,11 +88,11 @@ export function PriceCalc({
           />
         </div>
         <div>
-          <label htmlFor={`${idPrefix}-price`} className={lbl}>Precio de venta $ *</label>
+          <label htmlFor={`${idPrefix}-price`} className={lbl}>Precio de venta{unitLabel} ${priceRequired ? " *" : ""}</label>
           <input
             id={`${idPrefix}-price`}
             name="price"
-            required
+            required={priceRequired}
             inputMode="decimal"
             value={priceTxt}
             onChange={(e) => onPrice(e.target.value)}
@@ -98,7 +104,7 @@ export function PriceCalc({
       <p className="text-xs text-carbon-500">
         {gain !== null
           ? <>Ganás <strong className={gain < 0 ? "text-punzo" : "text-campo"}>{formatPrice(gain)}</strong> por unidad. El costo solo lo ven ustedes.</>
-          : "Poné el costo y el % de ganancia y el precio se calcula solo. El costo solo lo ven ustedes."}
+          : "Poné el costo y el % de ganancia y el precio se calcula solo."}
       </p>
     </div>
   );

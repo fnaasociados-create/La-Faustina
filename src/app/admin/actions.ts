@@ -17,7 +17,7 @@ import {
   supplierSchema,
   variantSchema,
 } from "@/lib/validation";
-import { ORDER_STATUSES, PAYMENT_STATUSES, type OrderStatus, type PaymentStatus } from "@/lib/types";
+import { ORDER_STATUSES, PAYMENT_STATUSES, type CompraItemInput, type OrderStatus, type PaymentStatus } from "@/lib/types";
 import type { ZodError } from "zod";
 import { clientIp, hit, reset } from "@/lib/rate-limit";
 import { assertRealImage } from "@/lib/image-check";
@@ -738,5 +738,81 @@ export async function dispatchOrderAction(id: string, _prev: ActionState, fd: Fo
   return run(async () => {
     await (await getAdminRepo()).dispatchOrder(id, str(fd, "carrier"), str(fd, "tracking"));
     return "Pedido despachado.";
+  });
+}
+
+// ---------- compras simples (carrito de compra) ----------
+
+function parseCompraItem(fd: FormData): CompraItemInput {
+  const product_name = str(fd, "product_name").trim().slice(0, 160);
+  if (!product_name) invalid("Poné qué vas a comprar.");
+  const qty = Number(str(fd, "qty"));
+  if (!Number.isInteger(qty) || qty < 1 || qty > 100000) invalid("Cantidad inválida.");
+  const unit_cost = parsePriceToCents(str(fd, "cost"));
+  if (unit_cost === null) invalid("Costo inválido. Ejemplo: 12000 o 12.000,50");
+  const saleRaw = str(fd, "price").trim();
+  const sale_price = saleRaw ? parsePriceToCents(saleRaw) : null;
+  if (saleRaw && sale_price === null) invalid("Precio de venta inválido.");
+  const phone = str(fd, "supplier_phone").trim().slice(0, 40);
+  if (phone && !/^[\d\s()+-]*$/.test(phone)) invalid("Teléfono: solo números, espacios y + ( ) -.");
+  return { product_name, supplier_name: str(fd, "supplier_name").trim().slice(0, 120), supplier_phone: phone, qty, unit_cost, sale_price };
+}
+
+export async function createCompraAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  let id: string | null = null;
+  const res = await run(async () => {
+    const name = str(fd, "name").trim().slice(0, 120);
+    if (!name) invalid("Ponele un nombre al pedido (ej.: Primer pedido – Diciembre).");
+    id = await (await getAdminRepo()).createCompra(name);
+  });
+  if (id) redirect(`/admin/mis-compras/${id}`);
+  return res;
+}
+
+export async function updateCompraAction(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const name = str(fd, "name").trim().slice(0, 120);
+    if (!name) invalid("El pedido necesita un nombre.");
+    const status = str(fd, "status") === "comprado" ? "comprado" : "armando";
+    await (await getAdminRepo()).updateCompra(id, { name, status, note: str(fd, "note").trim().slice(0, 2000) });
+  });
+}
+
+export async function deleteCompraAction(id: string): Promise<ActionState> {
+  const res = await run(async () => {
+    await (await getAdminRepo()).deleteCompra(id);
+  });
+  if (res.ok) redirect("/admin/mis-compras");
+  return res;
+}
+
+export async function duplicateCompraAction(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  let newId: string | null = null;
+  const res = await run(async () => {
+    const name = str(fd, "name").trim().slice(0, 120);
+    if (!name) invalid("Ponele un nombre al pedido nuevo.");
+    newId = await (await getAdminRepo()).duplicateCompra(id, name);
+  });
+  if (newId) redirect(`/admin/mis-compras/${newId}`);
+  return res;
+}
+
+export async function addCompraItemAction(compraId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    await (await getAdminRepo()).addCompraItem(compraId, parseCompraItem(fd));
+    return "Agregado.";
+  });
+}
+
+export async function updateCompraItemAction(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    await (await getAdminRepo()).updateCompraItem(id, parseCompraItem(fd));
+  });
+}
+
+export async function deleteCompraItemAction(id: string): Promise<ActionState> {
+  return run(async () => {
+    await (await getAdminRepo()).deleteCompraItem(id);
+    return "Quitado.";
   });
 }

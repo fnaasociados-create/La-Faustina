@@ -29,6 +29,10 @@ import {
   type StockMovement,
   type SupplierImage,
   type ServerOrder,
+  Compra,
+  CompraDetail,
+  CompraItem,
+  CompraSummary,
 } from "@/lib/types";
 import { qualifiesForFreeShipping } from "@/lib/shipping";
 import { StoreError, type AdminRepository, type StoreRepository, type VariantCost } from "@/lib/data/types";
@@ -61,6 +65,8 @@ type DemoData = {
   quality_claims: QualityClaim[];
   next_po_number: number;
   variant_costs?: Record<string, VariantCost>;
+  compras?: Compra[];
+  compra_items?: CompraItem[];
 };
 
 type DemoPO = {
@@ -703,6 +709,83 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
       const all = d.variant_costs ?? {};
       return Object.fromEntries(variantIds.filter((id) => all[id]).map((id) => [id, all[id]]));
     },
+
+    // ---------- Compras simples ----------
+    listCompras: () =>
+      read((d) =>
+        [...(d.compras ?? [])]
+          .sort((a, b) => b.created_at.localeCompare(a.created_at))
+          .map((c): CompraSummary => {
+            const items = (d.compra_items ?? []).filter((i) => i.compra_id === c.id);
+            return {
+              ...c,
+              items: items.length,
+              units: items.reduce((s, i) => s + i.qty, 0),
+              total_cost: items.reduce((s, i) => s + i.qty * i.unit_cost, 0),
+              total_sale: items.reduce((s, i) => s + i.qty * (i.sale_price ?? 0), 0),
+            };
+          }),
+      ),
+
+    getCompra: (id) =>
+      read((d): CompraDetail | null => {
+        const c = (d.compras ?? []).find((x) => x.id === id);
+        if (!c) return null;
+        return { ...c, items: (d.compra_items ?? []).filter((i) => i.compra_id === id).sort((a, b) => a.sort_order - b.sort_order) };
+      }),
+
+    createCompra: (name) =>
+      write((d) => {
+        const now = new Date().toISOString();
+        const id = randomUUID();
+        (d.compras ??= []).push({ id, name, status: "armando", note: "", created_at: now, updated_at: now });
+        return id;
+      }),
+
+    updateCompra: (id, input) =>
+      write((d) => {
+        const c = (d.compras ?? []).find((x) => x.id === id);
+        if (!c) throw new StoreError("NOT_FOUND", "Pedido de compra inexistente.");
+        Object.assign(c, input, { updated_at: new Date().toISOString() });
+      }),
+
+    deleteCompra: (id) =>
+      write((d) => {
+        d.compras = (d.compras ?? []).filter((x) => x.id !== id);
+        d.compra_items = (d.compra_items ?? []).filter((x) => x.compra_id !== id);
+      }),
+
+    duplicateCompra: (id, name) =>
+      write((d) => {
+        const src = (d.compras ?? []).find((x) => x.id === id);
+        if (!src) throw new StoreError("NOT_FOUND", "Pedido de compra inexistente.");
+        const now = new Date().toISOString();
+        const newId = randomUUID();
+        (d.compras ??= []).push({ id: newId, name, status: "armando", note: "", created_at: now, updated_at: now });
+        const items = (d.compra_items ??= []).filter((i) => i.compra_id === id);
+        for (const i of items) d.compra_items.push({ ...i, id: randomUUID(), compra_id: newId, created_at: now });
+        return newId;
+      }),
+
+    addCompraItem: (compraId, input) =>
+      write((d) => {
+        if (!(d.compras ?? []).some((c) => c.id === compraId)) throw new StoreError("NOT_FOUND", "Pedido de compra inexistente.");
+        const list = (d.compra_items ??= []);
+        const sort = Math.max(-1, ...list.filter((i) => i.compra_id === compraId).map((i) => i.sort_order)) + 1;
+        list.push({ ...input, id: randomUUID(), compra_id: compraId, sort_order: sort, created_at: new Date().toISOString() });
+      }),
+
+    updateCompraItem: (id, input) =>
+      write((d) => {
+        const i = (d.compra_items ?? []).find((x) => x.id === id);
+        if (!i) throw new StoreError("NOT_FOUND", "Ítem inexistente.");
+        Object.assign(i, input);
+      }),
+
+    deleteCompraItem: (id) =>
+      write((d) => {
+        d.compra_items = (d.compra_items ?? []).filter((x) => x.id !== id);
+      }),
 
     setVariantCost: async (variantId, cost) =>
       write((d) => {

@@ -56,6 +56,7 @@ beforeAll(async () => {
   await db.exec(readFileSync("supabase/migrations/20261130000000_pagos_envios.sql", "utf8"));
   await db.exec(readFileSync("supabase/migrations/20261130010000_seguridad_panel.sql", "utf8"));
   await db.exec(readFileSync("supabase/migrations/20261209000000_costos.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261209010000_compras_simples.sql", "utf8"));
   await db.exec(readFileSync("supabase/seed.sql", "utf8"));
   await db.exec(readFileSync("tests/fixtures/demo-products.sql", "utf8"));
   await db.exec(`update private.server_config set key_hash = encode(sha256(convert_to('${KEY}', 'UTF8')), 'hex')`);
@@ -413,5 +414,18 @@ describe("costos privados (SQL)", () => {
     await expect(as("anon", null, () => db.query(`select * from variant_costs`))).rejects.toThrow();
     expect((await as("authenticated", INTRUSO, () => db.query(`select * from variant_costs`))).rows).toHaveLength(0);
     expect((await as("authenticated", ADMIN, () => db.query(`select * from variant_costs`), "aal1")).rows).toHaveLength(0);
+  });
+});
+
+describe("compras simples (SQL)", () => {
+  it("solo socios con 2FA ven y arman compras", async () => {
+    const c = await as("authenticated", ADMIN, () => db.query<{ id: string }>(`insert into compras (name) values ('Primer pedido') returning id`));
+    const id = c.rows[0].id;
+    await as("authenticated", ADMIN, () => db.query(`insert into compra_items (compra_id, product_name, qty, unit_cost, sale_price) values ($1, 'Mate', 10, 500000, 800000)`, [id]));
+    expect((await as("authenticated", ADMIN, () => db.query(`select * from compra_items`))).rows).toHaveLength(1);
+    await expect(as("anon", null, () => db.query(`select * from compras`))).rejects.toThrow();
+    expect((await as("authenticated", INTRUSO, () => db.query(`select * from compra_items`))).rows).toHaveLength(0);
+    expect((await as("authenticated", ADMIN, () => db.query(`select * from compras`), "aal1")).rows).toHaveLength(0);
+    await expect(as("authenticated", INTRUSO, () => db.query(`insert into compras (name) values ('x')`))).rejects.toThrow();
   });
 });

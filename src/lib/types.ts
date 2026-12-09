@@ -459,3 +459,37 @@ export type ServerOrder = Pick<
 };
 
 export type MarkPaidResult = "ok" | "ya_pagado" | "cancelado" | "monto" | "no_encontrado";
+
+// ---------- Compras simples (carrito de compra; solo panel) ----------
+
+export const COMPRA_STATUSES = ["armando", "comprado"] as const;
+export type CompraStatus = (typeof COMPRA_STATUSES)[number];
+
+export type Compra = {
+  id: string;
+  name: string;
+  status: CompraStatus;
+  note: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CompraItem = {
+  id: string;
+  compra_id: string;
+  product_name: string;
+  supplier_name: string;
+  supplier_phone: string;
+  qty: number;
+  /** Centavos por unidad. */
+  unit_cost: number;
+  /** Precio de venta por unidad, en centavos (null = sin definir). */
+  sale_price: number | null;
+  sort_order: number;
+  created_at: string;
+};
+
+export type CompraItemInput = Pick<CompraItem, "product_name" | "supplier_name" | "supplier_phone" | "qty" | "unit_cost" | "sale_price">;
+
+export type CompraSummary = Compra & { items: number; units: number; total_cost: number; total_sale: number };
+export type CompraDetail = Compra & { items: CompraItem[] };
