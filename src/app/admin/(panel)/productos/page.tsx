@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { getAdminRepo } from "@/lib/data";
 import { requireAdmin } from "@/lib/auth";
-import { formatPrice } from "@/lib/format";
-import { deleteDemoProductsAction } from "@/app/admin/actions";
+import { centsToInput, formatPrice } from "@/lib/format";
+import { bulkStockAction, deleteDemoProductsAction } from "@/app/admin/actions";
 import { PageHeader } from "@/components/admin/page-header";
 import { ActionForm, SubmitButton } from "@/components/admin/action-form";
 import { Badge, DemoBadge } from "@/components/ui/badges";
@@ -28,58 +28,81 @@ export default async function ProductosAdminPage({ searchParams }: PageProps<"/a
       />
       {sp.eliminado && <p className="mb-4 rounded-md bg-campo/10 px-3 py-2 text-sm text-campo">✓ Producto eliminado.</p>}
       <form className="mb-4 flex gap-2">
-        <input name="q" defaultValue={q} placeholder="Buscar por nombre" className={field} />
-        <button className="rounded-md bg-cuero px-4 text-sm font-semibold text-crudo">Buscar</button>
+        <input name="q" defaultValue={q} placeholder="Buscar producto" aria-label="Buscar producto" className={field} />
+        <button className={btn.secondary}>Buscar</button>
       </form>
-      <div className="overflow-x-auto rounded-lg border border-carbon/10 bg-white">
-        <table className="w-full min-w-[640px] text-sm">
-          <thead className="bg-crudo-200/60 text-left text-xs uppercase tracking-wide text-carbon-500">
-            <tr>
-              <th className="px-4 py-3">Producto</th>
-              <th className="px-4 py-3">Categoría</th>
-              <th className="px-4 py-3">Costo</th>
-              <th className="px-4 py-3">Ganancia</th>
-              <th className="px-4 py-3">Precio</th>
-              <th className="px-4 py-3 text-right">Stock total</th>
-              <th className="px-4 py-3">Estado</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-carbon/10">
-            {products.map((p) => {
-              const prices = p.variants.map((v) => v.price);
-              const first = p.variants[0];
-              const stock = p.variants.filter((v) => v.active).reduce((s, v) => s + v.stock, 0);
-              return (
-                <tr key={p.id} className="hover:bg-crudo-100">
-                  <td className="px-4 py-3">
-                    <Link href={`/admin/productos/${p.id}`} className="font-medium text-cuero hover:underline">{p.name}</Link>{" "}
-                    {p.is_demo && <DemoBadge />}
-                    <span className="block text-xs text-carbon-500">{p.variants.length} variante{p.variants.length === 1 ? "" : "s"}</span>
-                  </td>
-                  <td className="px-4 py-3 text-carbon-700">{p.category_name ?? "—"}</td>
-                  <td className="px-4 py-3 tabular-nums text-carbon-700">{first && costs[first.id] ? formatPrice(costs[first.id].cost) : "—"}</td>
-                  <td className="px-4 py-3 tabular-nums text-carbon-700">
-                    {first && costs[first.id] ? (
-                      <>
-                        {costs[first.id].margin_pct !== null ? `${String(costs[first.id].margin_pct).replace(".", ",")} %` : ""}
-                        <span className="block text-xs text-campo">{formatPrice(first.price - costs[first.id].cost)}</span>
-                      </>
-                    ) : "—"}
-                  </td>
-                  <td className="px-4 py-3 tabular-nums font-semibold">
-                    {prices.length ? (Math.min(...prices) === Math.max(...prices) ? formatPrice(prices[0]) : `${formatPrice(Math.min(...prices))} – ${formatPrice(Math.max(...prices))}`) : "—"}
-                  </td>
-                  <td className={`px-4 py-3 text-right tabular-nums ${stock === 0 ? "font-semibold text-punzo" : ""}`}>{stock}</td>
-                  <td className="space-x-1 px-4 py-3">
-                    {p.active ? <Badge tone="ok">Publicado</Badge> : <Badge>Oculto</Badge>}
-                    {p.featured && <Badge tone="warn">Destacado</Badge>}
-                  </td>
+
+      {products.length === 0 ? (
+        <p className="text-carbon-500">{q ? "No hay productos con ese nombre." : "Todavía no hay productos."}</p>
+      ) : (
+        <ActionForm action={bulkStockAction} className="space-y-3">
+          <p className="text-sm text-carbon-500">Cambiá precio o stock acá mismo y tocá <strong>Guardar</strong>. Para fotos, descripción o proveedores, tocá el nombre.</p>
+          <div className="overflow-x-auto rounded-lg border border-carbon/10 bg-white">
+            <table className="w-full min-w-[760px] text-sm">
+              <thead className="bg-crudo-200/60 text-left text-xs uppercase tracking-wide text-carbon-500">
+                <tr>
+                  <th className="px-4 py-3">Producto</th>
+                  <th className="px-4 py-3">Costo</th>
+                  <th className="px-4 py-3">Precio $</th>
+                  <th className="px-4 py-3">Ganancia</th>
+                  <th className="px-4 py-3">Stock</th>
+                  <th className="px-4 py-3">Estado</th>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+              </thead>
+              <tbody className="divide-y divide-carbon/10">
+                {products.flatMap((p) =>
+                  (p.variants.length ? p.variants : [null]).map((v, idx) => {
+                    const c = v ? costs[v.id] : undefined;
+                    const gain = v && c ? v.price - c.cost : null;
+                    return (
+                      <tr key={v?.id ?? p.id} className={idx > 0 ? "bg-crudo-100/40" : "hover:bg-crudo-100"}>
+                        <td className="px-4 py-2">
+                          {idx === 0 ? (
+                            <>
+                              <Link href={`/admin/productos/${p.id}`} className="font-medium text-cuero hover:underline">{p.name}</Link>{" "}
+                              {p.is_demo && <DemoBadge />}
+                              <span className="block text-xs text-carbon-500">{p.category_name ?? "Sin categoría"}{v && p.variants.length > 1 ? ` · ${v.name}` : ""}</span>
+                            </>
+                          ) : (
+                            <span className="pl-3 text-xs text-carbon-700">↳ {v?.name}</span>
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-2 tabular-nums text-carbon-700">{c ? formatPrice(c.cost) : "—"}</td>
+                        <td className="px-4 py-2">
+                          {v ? (
+                            <>
+                              <input type="hidden" name="variant_id" value={v.id} />
+                              <input type="hidden" name={`orig_${v.id}`} value={`${v.price}|${v.stock}`} />
+                              <input name={`price_${v.id}`} defaultValue={centsToInput(v.price)} inputMode="decimal" aria-label={`Precio de ${p.name}`} className="h-9 w-28 rounded-md border border-carbon/15 bg-white px-2 text-sm tabular-nums" />
+                            </>
+                          ) : (
+                            <Link href={`/admin/productos/${p.id}`} className="text-xs text-punzo hover:underline">Cargar precio</Link>
+                          )}
+                        </td>
+                        <td className="px-4 py-2 tabular-nums">
+                          {gain !== null && c ? (
+                            <span className={gain < 0 ? "text-punzo" : "text-campo"}>
+                              {formatPrice(gain)}{c.cost > 0 ? <span className="text-xs text-carbon-500"> ({String(Math.round((gain / c.cost) * 1000) / 10).replace(".", ",")} %)</span> : null}
+                            </span>
+                          ) : "—"}
+                        </td>
+                        <td className="px-4 py-2">
+                          {v && <input name={`stock_${v.id}`} type="number" min={0} step={1} defaultValue={v.stock} aria-label={`Stock de ${p.name}`} className={`h-9 w-20 rounded-md border px-2 text-sm tabular-nums ${v.stock === 0 ? "border-punzo/50 text-punzo" : "border-carbon/15"}`} />}
+                        </td>
+                        <td className="space-x-1 px-4 py-2">
+                          {idx === 0 && (p.active ? <Badge tone="ok">Publicado</Badge> : <Badge>Oculto</Badge>)}
+                          {idx === 0 && p.featured && <Badge tone="warn">Destacado</Badge>}
+                        </td>
+                      </tr>
+                    );
+                  }),
+                )}
+              </tbody>
+            </table>
+          </div>
+          <SubmitButton>Guardar precios y stock</SubmitButton>
+        </ActionForm>
+      )}
 
       {demoCount > 0 && (
         <section className="mt-10 rounded-lg border border-punzo/30 bg-white p-5">

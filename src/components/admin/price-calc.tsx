@@ -36,7 +36,10 @@ export function PriceCalc({
   unitLabel?: string;
 }) {
   const [costTxt, setCostTxt] = useState(centsToInput(cost));
-  const [pctTxt, setPctTxt] = useState(pctToInput(margin));
+  // El % se calcula siempre del precio y costo actuales (el precio puede haber cambiado desde otra pantalla).
+  const [pctTxt, setPctTxt] = useState(
+    pctToInput(price && cost ? Math.round(((price - cost) / cost) * 1000) / 10 : margin),
+  );
   const [priceTxt, setPriceTxt] = useState(centsToInput(price));
 
   function recalcPrice(c: string, p: string) {

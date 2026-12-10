@@ -1,12 +1,10 @@
 import Link from "next/link";
 import { getAdminRepo } from "@/lib/data";
 import { requireAdmin } from "@/lib/auth";
-import { QUALITY_LABEL } from "@/lib/suppliers";
 import { createSupplierAction } from "@/app/admin/actions";
 import { PageHeader } from "@/components/admin/page-header";
 import { ActionForm, SubmitButton } from "@/components/admin/action-form";
 import { SupplierFields } from "@/components/admin/supplier-fields";
-import { Badge } from "@/components/ui/badges";
 import { btn, field } from "@/components/ui/styles";
 
 export const metadata = { title: "Proveedores" };
@@ -19,59 +17,50 @@ export default async function ProveedoresPage({ searchParams }: PageProps<"/admi
 
   return (
     <>
-      <PageHeader
-        title="Proveedores"
-        description="Quién nos vende qué, a qué costo y con qué calidad. Esta información es privada."
-        actions={<Link href="/admin/comparar" className={btn.secondary}>Comparar precios</Link>}
-      />
+      <PageHeader title="Proveedores" description="A quién le compramos. Tocá uno para ver y cargar lo que nos vende." />
       {sp.eliminado && <p className="mb-4 rounded-md bg-campo/10 px-3 py-2 text-sm text-campo">✓ Proveedor eliminado.</p>}
-      <form className="mb-4 flex gap-2">
-        <input name="q" defaultValue={q} placeholder="Buscar por nombre" className={field} />
-        <button className="rounded-md bg-cuero px-4 text-sm font-semibold text-crudo">Buscar</button>
-      </form>
 
-      <div className="overflow-x-auto rounded-lg border border-carbon/10 bg-white">
-        <table className="w-full min-w-[720px] text-sm">
-          <thead className="bg-crudo-200/60 text-left text-xs uppercase tracking-wide text-carbon-500">
-            <tr>
-              <th className="px-4 py-3">Proveedor</th>
-              <th className="px-4 py-3">Ubicación</th>
-              <th className="px-4 py-3">Contacto</th>
-              <th className="px-4 py-3 text-right">Productos</th>
-              <th className="px-4 py-3">Calificación</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-carbon/10">
-            {suppliers.map((s) => (
-              <tr key={s.id} className={`hover:bg-crudo-100 ${s.active ? "" : "text-carbon-500"}`}>
-                <td className="px-4 py-3">
-                  <Link href={`/admin/proveedores/${s.id}`} className="font-medium text-cuero hover:underline">{s.name}</Link>
-                  {!s.active && <span className="ml-2"><Badge>Inactivo</Badge></span>}
-                  {s.payment_terms && <span className="block text-xs text-carbon-500">{s.payment_terms}</span>}
-                </td>
-                <td className="px-4 py-3">{[s.city, s.province].filter(Boolean).join(", ") || "—"}</td>
-                <td className="px-4 py-3">
-                  {s.contact_name && <span className="block">{s.contact_name}</span>}
-                  <span className="text-xs text-carbon-500">{[s.whatsapp, s.email].filter(Boolean).join(" · ") || "—"}</span>
-                </td>
-                <td className="px-4 py-3 text-right tabular-nums">{s.offers_count}</td>
-                <td className="px-4 py-3">{s.rating ? `${s.rating} · ${QUALITY_LABEL[s.rating]}` : "—"}</td>
-              </tr>
-            ))}
-            {!suppliers.length && (
-              <tr><td colSpan={5} className="px-4 py-8 text-center text-carbon-500">Todavía no hay proveedores. Cargá el primero abajo.</td></tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      <section className="mt-8 rounded-lg border border-cuero/30 bg-white p-5">
-        <h2 className="mb-4 text-xl font-semibold">Nuevo proveedor</h2>
-        <ActionForm action={createSupplierAction} className="space-y-4">
+      <details className="mb-6 rounded-lg border border-cuero/30 bg-white p-5" open={!suppliers.length && !q}>
+        <summary className="cursor-pointer font-semibold">+ Nuevo proveedor</summary>
+        <ActionForm action={createSupplierAction} className="mt-4 space-y-4">
           <SupplierFields />
           <SubmitButton>Crear proveedor</SubmitButton>
         </ActionForm>
-      </section>
+      </details>
+
+      {(suppliers.length > 6 || q) && (
+        <form className="mb-4 flex gap-2">
+          <input name="q" defaultValue={q} placeholder="Buscar proveedor" aria-label="Buscar proveedor" className={field} />
+          <button className={btn.secondary}>Buscar</button>
+        </form>
+      )}
+
+      {suppliers.length === 0 ? (
+        <p className="text-carbon-500">{q ? "No hay proveedores con ese nombre." : "Todavía no hay proveedores. Cargá el primero arriba."}</p>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {suppliers.map((s) => {
+            const wa = s.whatsapp.replace(/\D/g, "");
+            return (
+              <div key={s.id} className={`flex flex-col rounded-lg border bg-white p-4 ${s.active ? "border-carbon/10" : "border-dashed border-carbon/20 opacity-70"}`}>
+                <Link href={`/admin/proveedores/${s.id}`} className="font-semibold text-carbon hover:text-cuero hover:underline">
+                  {s.name}
+                </Link>
+                <p className="text-xs text-carbon-500">
+                  {[s.city, s.province].filter(Boolean).join(", ") || "Sin localidad"}
+                  {s.rating ? ` · ${"★".repeat(s.rating)}` : ""}
+                  {!s.active && " · Inactivo"}
+                </p>
+                <p className="mt-2 text-sm">{s.offers_count ? `${s.offers_count} producto${s.offers_count === 1 ? "" : "s"}` : "Sin productos cargados"}</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Link href={`/admin/proveedores/${s.id}`} className={btn.small}>Ver productos</Link>
+                  {wa && <a href={`https://wa.me/${wa.startsWith("54") ? wa : `549${wa}`}`} target="_blank" rel="noopener" className={btn.small}>WhatsApp ↗</a>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </>
   );
 }

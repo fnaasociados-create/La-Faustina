@@ -53,7 +53,7 @@ export default async function ProveedorPage({ params, searchParams }: PageProps<
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Badge>{supplier.kind[0].toUpperCase() + supplier.kind.slice(1)}</Badge>
-            {wa && <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" className={btn.small}>Escribir por WhatsApp ↗</a>}
+            {wa && <a href={`https://wa.me/${wa.startsWith("54") ? wa : `549${wa}`}`} target="_blank" rel="noreferrer" className={btn.primary}>Escribir por WhatsApp ↗</a>}
           </div>
         }
       />
@@ -68,14 +68,14 @@ export default async function ProveedorPage({ params, searchParams }: PageProps<
       {sp.creado && <p className="mb-4 rounded-md bg-campo/10 px-3 py-2 text-sm text-campo">✓ Proveedor creado. Ahora cargá los productos que te ofrece y sus costos.</p>}
 
       <div className="space-y-6">
-        <section className="rounded-lg border border-cuero/30 bg-crudo-100 p-5">
-          <h2 className="mb-1 text-xl font-semibold">Agregar producto de este proveedor</h2>
+        <details className="rounded-lg border border-cuero/30 bg-crudo-100 p-5" open={supplier.offers.length === 0}>
+          <summary className="cursor-pointer text-xl font-semibold">+ Agregar producto de este proveedor</summary>
           <p className="mb-4 text-sm text-carbon-500">Cómo lo llama él y qué es para nosotros. Si todavía no lo tenemos, lo creás acá mismo (con su categoría).</p>
           <ActionForm action={addSupplierProductAction.bind(null, supplier.id)} resetOnSuccess key={supplier.offers.length} className="space-y-3">
             <SupplierProductFields groups={productGroups} categories={categories.map((c) => ({ id: c.id, name: c.name }))} />
             <SubmitButton>+ Agregar</SubmitButton>
           </ActionForm>
-        </section>
+        </details>
 
         <section className="rounded-lg border border-carbon/10 bg-white p-5">
           <h2 className="mb-4 text-xl font-semibold">Lo que nos vende</h2>
@@ -140,8 +140,8 @@ export default async function ProveedorPage({ params, searchParams }: PageProps<
           )}
         </section>
 
-        <section className="rounded-lg border border-carbon/10 bg-white p-5">
-          <h2 className="mb-1 text-xl font-semibold">Fotos y muestras</h2>
+        <details className="rounded-lg border border-carbon/10 bg-white p-5">
+          <summary className="cursor-pointer text-lg font-semibold">Fotos y muestras</summary>
           <p className="mb-4 text-sm text-carbon-500">Fotos de las muestras para comparar terminaciones. Privadas: solo las ven los socios.</p>
           {supplier.images.length > 0 && (
             <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -160,11 +160,11 @@ export default async function ProveedorPage({ params, searchParams }: PageProps<
             </div>
           )}
           <ImageUploader action={uploadSupplierImageAction.bind(null, supplier.id)} />
-        </section>
+        </details>
 
 
-        <section className="rounded-lg border border-carbon/10 bg-white p-5">
-          <h2 className="mb-1 text-xl font-semibold">Reclamos de calidad</h2>
+        <details className="rounded-lg border border-carbon/10 bg-white p-5">
+          <summary className="cursor-pointer text-lg font-semibold">Reclamos de calidad</summary>
           <p className="mb-4 text-sm text-carbon-500">Los reclamos bajan el puntaje de recomendación de las ofertas de este proveedor.</p>
           {supplier.claims.length > 0 && (
             <ul className="mb-4 divide-y divide-carbon/[0.06]">
@@ -202,19 +202,19 @@ export default async function ProveedorPage({ params, searchParams }: PageProps<
               <div className="sm:col-span-3"><SubmitButton variant="secondary">Registrar</SubmitButton></div>
             </ActionForm>
           </details>
-        </section>
+        </details>
 
-        <section className="rounded-lg border border-carbon/10 bg-white p-5">
-          <h2 className="mb-4 text-xl font-semibold">Datos del proveedor</h2>
+        <details className="rounded-lg border border-carbon/10 bg-white p-5">
+          <summary className="cursor-pointer text-lg font-semibold">Editar datos del proveedor</summary>
           <ActionForm action={updateSupplierAction.bind(null, supplier.id)} className="space-y-4">
             <SupplierFields s={supplier} />
             <SubmitButton>Guardar cambios</SubmitButton>
           </ActionForm>
-        </section>
+        </details>
 
         {supplier.history.length > 0 && (
-          <section className="rounded-lg border border-carbon/10 bg-white p-5">
-            <h2 className="mb-3 text-xl font-semibold">Historial de costos</h2>
+          <details className="rounded-lg border border-carbon/10 bg-white p-5">
+            <summary className="cursor-pointer text-lg font-semibold">Historial de costos</summary>
             <ul className="divide-y divide-carbon/[0.06] text-sm">
               {supplier.history.map((h) => (
                 <li key={h.id} className="flex flex-wrap justify-between gap-2 py-2">
@@ -223,7 +223,7 @@ export default async function ProveedorPage({ params, searchParams }: PageProps<
                 </li>
               ))}
             </ul>
-          </section>
+          </details>
         )}
 
         <section className="rounded-lg border border-punzo/30 bg-white p-5">
