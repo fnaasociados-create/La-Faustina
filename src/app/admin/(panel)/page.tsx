@@ -4,6 +4,7 @@ import { requireAdmin } from "@/lib/auth";
 import { OrdersTable } from "@/components/admin/orders-table";
 import { PageHeader } from "@/components/admin/page-header";
 import { ToPack } from "@/components/admin/to-pack";
+import { btn } from "@/components/ui/styles";
 
 export default async function AdminHome() {
   const admin = await requireAdmin();
@@ -12,7 +13,7 @@ export default async function AdminHome() {
   const cards = [
     { label: "Pedidos nuevos", value: stats.orders_new, href: "/admin/pedidos?estado=nuevo", alert: stats.orders_new > 0 },
     { label: "Pagos a verificar", value: stats.orders_payment_pending, href: "/admin/pedidos?pago=pendiente", alert: stats.orders_payment_pending > 0 },
-    { label: "Variantes sin stock", value: stats.variants_out_of_stock, href: "/admin/stock?filtro=sin-stock", alert: stats.variants_out_of_stock > 0 },
+    { label: "Sin stock", value: stats.variants_out_of_stock, href: "/admin/vitrina", alert: stats.variants_out_of_stock > 0 },
     { label: "Productos publicados", value: stats.products_active, href: "/admin/productos", alert: false },
   ];
   const missingTransfer = !settings.transfer_cbu && !settings.transfer_alias;
@@ -26,6 +27,11 @@ export default async function AdminHome() {
           <Link href="/admin/configuracion" className="font-semibold text-cuero underline">Configuración</Link>.
         </div>
       )}
+      <div className="mb-6 flex flex-wrap gap-2">
+        <Link href="/admin/productos/nuevo" className={btn.primary}>+ Nuevo producto</Link>
+        <Link href="/admin/mis-compras" className={btn.secondary}>+ Pedido a proveedor</Link>
+        <Link href="/admin/vitrina" className={btn.secondary}>Ver vitrina y ganancias</Link>
+      </div>
       <div className="mb-8"><ToPack queue={queue} /></div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {cards.map((c) => (

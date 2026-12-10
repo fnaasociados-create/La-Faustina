@@ -3,7 +3,7 @@ import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { getBackend } from "@/lib/data";
 import { logoutAction } from "@/app/admin/actions";
-import { AdminNav } from "@/components/admin/admin-nav";
+import { AdminNav, SectionTabs } from "@/components/admin/admin-nav";
 import { site } from "@/config/site";
 
 export const metadata: Metadata = { title: { default: "Panel", template: `%s · Panel ${site.name}` }, robots: { index: false, follow: false } };
@@ -42,7 +42,10 @@ export default async function PanelLayout({ children }: LayoutProps<"/admin">) {
           <span>{admin.display_name}</span>
           <form action={logoutAction}><button className="text-cuero">Salir</button></form>
         </div>
-        <div className="mx-auto max-w-6xl p-4 sm:p-8">{children}</div>
+        <div className="mx-auto max-w-6xl p-4 sm:p-8">
+          <SectionTabs />
+          {children}
+        </div>
       </div>
     </div>
   );
