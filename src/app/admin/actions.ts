@@ -1055,3 +1055,17 @@ export async function addSupplierProductAction(supplierId: string, _prev: Action
       : "Producto agregado al proveedor.";
   });
 }
+
+/** Publicar / ocultar desde la lista, sin entrar al producto. */
+export async function togglePublishAction(productId: string): Promise<void> {
+  await run(async () => {
+    const repo = await getAdminRepo();
+    const p = await repo.getProduct(productId);
+    if (!p) invalid("Producto inexistente.");
+    const parsed = productSchema.safeParse({
+      name: p.name, slug: p.slug, description: p.description, category_id: p.category_id ?? "", active: !p.active, featured: p.featured,
+    });
+    if (!parsed.success) invalid(zodMessage(parsed.error));
+    await repo.updateProduct(productId, parsed.data);
+  });
+}

@@ -3,6 +3,7 @@ import { getAdminRepo } from "@/lib/data";
 import { requireAdmin } from "@/lib/auth";
 import { centsToInput, formatPrice } from "@/lib/format";
 import { bulkStockAction, deleteDemoProductsAction } from "@/app/admin/actions";
+import { PublishToggle } from "@/components/admin/publish-toggle";
 import { PageHeader } from "@/components/admin/page-header";
 import { ActionForm, SubmitButton } from "@/components/admin/action-form";
 import { Badge, DemoBadge } from "@/components/ui/badges";
@@ -36,7 +37,7 @@ export default async function ProductosAdminPage({ searchParams }: PageProps<"/a
         <p className="text-carbon-500">{q ? "No hay productos con ese nombre." : "Todavía no hay productos."}</p>
       ) : (
         <ActionForm action={bulkStockAction} className="space-y-3">
-          <p className="text-sm text-carbon-500">Cambiá precio o stock acá mismo y tocá <strong>Guardar</strong>. Para fotos, descripción o proveedores, tocá el nombre.</p>
+          <p className="text-sm text-carbon-500">Cambiá precio o stock acá mismo y tocá <strong>Guardar</strong>. Tocá <strong>Publicado / Oculto</strong> para mostrarlo u ocultarlo en la tienda. Para fotos, descripción o proveedores, tocá el nombre.</p>
           <div className="overflow-x-auto rounded-lg border border-carbon/10 bg-white">
             <table className="w-full min-w-[760px] text-sm">
               <thead className="bg-crudo-200/60 text-left text-xs uppercase tracking-wide text-carbon-500">
@@ -46,7 +47,7 @@ export default async function ProductosAdminPage({ searchParams }: PageProps<"/a
                   <th className="px-4 py-3">Precio $</th>
                   <th className="px-4 py-3">Ganancia</th>
                   <th className="px-4 py-3">Stock</th>
-                  <th className="px-4 py-3">Estado</th>
+                  <th className="px-4 py-3">En la tienda</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-carbon/10">
@@ -90,7 +91,9 @@ export default async function ProductosAdminPage({ searchParams }: PageProps<"/a
                           {v && <input name={`stock_${v.id}`} type="number" min={0} step={1} defaultValue={v.stock} aria-label={`Stock de ${p.name}`} className={`h-9 w-20 rounded-md border px-2 text-sm tabular-nums ${v.stock === 0 ? "border-punzo/50 text-punzo" : "border-carbon/15"}`} />}
                         </td>
                         <td className="space-x-1 px-4 py-2">
-                          {idx === 0 && (p.active ? <Badge tone="ok">Publicado</Badge> : <Badge>Oculto</Badge>)}
+                          {idx === 0 && (
+                            <PublishToggle productId={p.id} active={p.active} />
+                          )}
                           {idx === 0 && p.featured && <Badge tone="warn">Destacado</Badge>}
                         </td>
                       </tr>
