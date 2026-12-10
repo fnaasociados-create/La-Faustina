@@ -58,6 +58,7 @@ beforeAll(async () => {
   await db.exec(readFileSync("supabase/migrations/20261209000000_costos.sql", "utf8"));
   await db.exec(readFileSync("supabase/migrations/20261209010000_compras_simples.sql", "utf8"));
   await db.exec(readFileSync("supabase/migrations/20261210000000_compras_conectadas.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261211000000_compras_por_proveedor.sql", "utf8"));
   await db.exec(readFileSync("supabase/seed.sql", "utf8"));
   await db.exec(readFileSync("tests/fixtures/demo-products.sql", "utf8"));
   await db.exec(`update private.server_config set key_hash = encode(sha256(convert_to('${KEY}', 'UTF8')), 'hex')`);
@@ -447,5 +448,27 @@ describe("compras conectadas (SQL)", () => {
     expect((await db.query<{ cost: number }>(`select cost from variant_costs where variant_id = $1`, [v.id])).rows[0].cost).toBe(1000000);
     await expect(as("authenticated", ADMIN, () => db.query(`select admin_receive_compra($1)`, [id]))).rejects.toThrow(/ya se recibió/);
     expect((await db.query<{ stock: number }>(`select stock from product_variants where id = $1`, [v.id])).rows[0].stock).toBe(v.stock + 4);
+  });
+});
+
+describe("compras por proveedor (SQL)", () => {
+  it("al recibir: ignora lo no pedido y el costo incluye extras por unidad y envío prorrateado", async () => {
+    const vs = (await db.query<{ id: string; stock: number }>(`select id, stock from product_variants order by id limit 3`)).rows;
+    const c = await as("authenticated", ADMIN, () => db.query<{ id: string }>(`insert into compras (name, supplier_name) values ('Por proveedor', 'Il Mate') returning id`));
+    const id = c.rows[0].id;
+    // A: 2 x $100 + grabado $20 c/u ; B: 1 x $200 ; C: no pedido
+    await as("authenticated", ADMIN, () => db.query(`insert into compra_items (compra_id, variant_id, product_name, qty, unit_cost, extras) values ($1, $2, 'A', 2, 10000, '[{"label":"Grabado","amount":2000}]')`, [id, vs[0].id]));
+    await as("authenticated", ADMIN, () => db.query(`insert into compra_items (compra_id, variant_id, product_name, qty, unit_cost) values ($1, $2, 'B', 1, 20000)`, [id, vs[1].id]));
+    await as("authenticated", ADMIN, () => db.query(`insert into compra_items (compra_id, variant_id, product_name, qty, unit_cost, skipped, skip_reason) values ($1, $2, 'C', 5, 1000, true, 'sin stock')`, [id, vs[2].id]));
+    // Envío $80 prorrateado (base A=200, B=200 → 40 c/u del total; A: 20 por unidad, B: 40) + $50 único
+    await as("authenticated", ADMIN, () => db.query(`insert into compra_extras (compra_id, label, amount, mode) values ($1, 'Envío', 8000, 'prorratear'), ($1, 'Caja', 5000, 'unico')`, [id]));
+    await as("authenticated", ADMIN, () => db.query(`insert into compra_pagos (compra_id, amount) values ($1, 10000)`, [id]));
+    await expect(as("anon", null, () => db.query(`select * from compra_pagos`))).rejects.toThrow();
+    const r = await as("authenticated", ADMIN, () => db.query<{ admin_receive_compra: number }>(`select admin_receive_compra($1)`, [id]));
+    expect(r.rows[0].admin_receive_compra).toBe(3);
+    const cost = async (v: string) => (await db.query<{ cost: number }>(`select cost from variant_costs where variant_id = $1`, [v])).rows[0]?.cost;
+    expect(await cost(vs[0].id)).toBe(10000 + 2000 + 2000);
+    expect(await cost(vs[1].id)).toBe(20000 + 4000);
+    expect((await db.query<{ stock: number }>(`select stock from product_variants where id = $1`, [vs[2].id])).rows[0].stock).toBe(vs[2].stock);
   });
 });

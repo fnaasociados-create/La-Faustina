@@ -22,6 +22,7 @@ import type { ZodError } from "zod";
 import { clientIp, hit, reset } from "@/lib/rate-limit";
 import { assertRealImage } from "@/lib/image-check";
 import { importShipmentFor } from "@/lib/checkout-flow";
+import { mesActual } from "@/lib/compras";
 
 export type ActionState = { ok?: string; error?: string; at?: number; email?: string };
 
@@ -741,10 +742,25 @@ export async function dispatchOrderAction(id: string, _prev: ActionState, fd: Fo
   });
 }
 
-// ---------- compras simples (carrito de compra) ----------
+// ---------- compras (un pedido = un proveedor) ----------
 
-/** Arma el ítem de compra: producto nuestro (existente o nuevo) + proveedor + cantidad + costo. */
-async function buildCompraItem(fd: FormData): Promise<{ input: CompraItemInput; supplierId: string | null }> {
+/** Lee hasta 3 gastos extra por unidad del formulario (ej.: Grabado $2.000). */
+function parseItemExtras(fd: FormData) {
+  const extras: { label: string; amount: number }[] = [];
+  for (const n of [1, 2, 3]) {
+    const label = str(fd, `extra_label_${n}`).trim().slice(0, 60);
+    const raw = str(fd, `extra_amount_${n}`).trim();
+    if (!label && !raw) continue;
+    const amount = parsePriceToCents(raw);
+    if (!label) invalid("Poné qué es el gasto extra (ej.: Grabado).");
+    if (amount === null) invalid(`Monto inválido para "${label}".`);
+    extras.push({ label, amount });
+  }
+  return extras;
+}
+
+/** Arma el ítem: producto nuestro (existente o nuevo), cantidad, costo y extras por unidad. */
+async function buildCompraItem(fd: FormData, compra: { supplier_name: string; supplier_phone: string }): Promise<CompraItemInput> {
   const repo = await getAdminRepo();
   const qty = Number(str(fd, "qty"));
   if (!Number.isInteger(qty) || qty < 1 || qty > 100000) invalid("Cantidad inválida.");
@@ -768,26 +784,37 @@ async function buildCompraItem(fd: FormData): Promise<{ input: CompraItemInput; 
     productName = prod.variants.length > 1 ? `${prod.name} · ${v.name}` : prod.name;
     salePrice = v.price;
   }
-
-  const supplierName = str(fd, "supplier_name").trim().slice(0, 120);
-  const phone = str(fd, "supplier_phone").trim().slice(0, 40);
-  if (phone && !/^[\d\s()+-]*$/.test(phone)) invalid("Teléfono: solo números, espacios y + ( ) -.");
-  const supplierId = supplierName ? await supplierByName(supplierName, phone) : null;
-  let finalPhone = phone;
-  if (supplierId && !finalPhone) finalPhone = (await repo.listSuppliers()).find((x) => x.id === supplierId)?.whatsapp ?? "";
-
   return {
-    input: { variant_id: variantId, product_name: productName.slice(0, 160), supplier_name: supplierName, supplier_phone: finalPhone, qty, unit_cost, sale_price: salePrice },
-    supplierId,
+    variant_id: variantId,
+    product_name: productName.slice(0, 160),
+    supplier_name: compra.supplier_name,
+    supplier_phone: compra.supplier_phone,
+    qty,
+    unit_cost,
+    sale_price: salePrice,
+    extras: parseItemExtras(fd),
   };
+}
+
+async function compraAbierta(id: string) {
+  const compra = await (await getAdminRepo()).getCompra(id);
+  if (!compra) invalid("Pedido de compra inexistente.");
+  if (compra.status === "recibido") invalid("Este pedido ya llegó y se sumó al stock; no se puede cambiar.");
+  return compra;
 }
 
 export async function createCompraAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
   let id: string | null = null;
   const res = await run(async () => {
-    const name = str(fd, "name").trim().slice(0, 120);
-    if (!name) invalid("Ponele un nombre al pedido (ej.: Primer pedido – Diciembre).");
-    id = await (await getAdminRepo()).createCompra(name);
+    const supplierName = str(fd, "supplier_name").trim().slice(0, 120);
+    if (supplierName.length < 2) invalid("Elegí o escribí el proveedor.");
+    const phone = str(fd, "supplier_phone").trim().slice(0, 40);
+    if (phone && !/^[\d\s()+-]*$/.test(phone)) invalid("Teléfono: solo números, espacios y + ( ) -.");
+    const supplierId = await supplierByName(supplierName, phone);
+    const repo = await getAdminRepo();
+    const sup = (await repo.listSuppliers()).find((x) => x.id === supplierId);
+    const name = str(fd, "name").trim().slice(0, 120) || `${sup?.name ?? supplierName} – ${mesActual()}`;
+    id = await repo.createCompra({ name, supplier_id: supplierId, supplier_name: sup?.name ?? supplierName, supplier_phone: phone || sup?.whatsapp || "" });
   });
   if (id) redirect(`/admin/mis-compras/${id}`);
   return res;
@@ -795,19 +822,33 @@ export async function createCompraAction(_prev: ActionState, fd: FormData): Prom
 
 export async function updateCompraAction(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
   return run(async () => {
-    const name = str(fd, "name").trim().slice(0, 120);
-    if (!name) invalid("El pedido necesita un nombre.");
     const repo = await getAdminRepo();
     const current = await repo.getCompra(id);
     if (!current) invalid("Pedido de compra inexistente.");
-    const note = str(fd, "note").trim().slice(0, 2000);
+    const name = str(fd, "name").trim().slice(0, 120);
+    if (!name) invalid("El pedido necesita un nombre.");
+    const date = (k: string) => {
+      const v = str(fd, k).trim();
+      if (!v) return null;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) invalid("Fecha inválida.");
+      return v;
+    };
+    const dm = str(fd, "delivery_method");
     // Un pedido que ya llegó queda "recibido" (no se puede deshacer la suma al stock).
     const status = current.status === "recibido" ? "recibido" : str(fd, "status") === "comprado" ? "comprado" : "armando";
-    await repo.updateCompra(id, { name, status, note });
+    await repo.updateCompra(id, {
+      name,
+      status,
+      note: str(fd, "note").trim().slice(0, 2000),
+      delivery_method: dm === "retiro" || dm === "envio" ? dm : null,
+      expected_at: date("expected_at"),
+      shipped_at: date("shipped_at"),
+      tracking: str(fd, "tracking").trim().slice(0, 120),
+    });
   });
 }
 
-/** Llegó el pedido: suma todo al stock (una sola vez) y actualiza costos. */
+/** Llegó el pedido: suma al stock lo pedido (una sola vez) y actualiza costos con los extras. */
 export async function receiveCompraAction(id: string): Promise<ActionState> {
   return run(async () => {
     const units = await (await getAdminRepo()).receiveCompra(id);
@@ -836,25 +877,32 @@ export async function duplicateCompraAction(id: string, _prev: ActionState, fd: 
 
 export async function addCompraItemAction(compraId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
   return run(async () => {
+    const compra = await compraAbierta(compraId);
+    const input = await buildCompraItem(fd, compra);
     const repo = await getAdminRepo();
-    const compra = await repo.getCompra(compraId);
-    if (!compra) invalid("Pedido de compra inexistente.");
-    if (compra.status === "recibido") invalid("Este pedido ya llegó; armá uno nuevo.");
-    const { input, supplierId } = await buildCompraItem(fd);
     await repo.addCompraItem(compraId, input);
-    if (supplierId && input.variant_id) await upsertOffer(supplierId, input.variant_id, input.unit_cost);
+    if (compra.supplier_id && input.variant_id) await upsertOffer(compra.supplier_id, input.variant_id, input.unit_cost);
     return "Agregado.";
   });
 }
 
 export async function updateCompraItemAction(id: string, compraId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
   return run(async () => {
-    const repo = await getAdminRepo();
-    const compra = await repo.getCompra(compraId);
-    if (compra?.status === "recibido") invalid("Este pedido ya llegó y se sumó al stock; no se puede editar.");
-    const { input, supplierId } = await buildCompraItem(fd);
-    await repo.updateCompraItem(id, input);
-    if (supplierId && input.variant_id) await upsertOffer(supplierId, input.variant_id, input.unit_cost);
+    const compra = await compraAbierta(compraId);
+    const input = await buildCompraItem(fd, compra);
+    await (await getAdminRepo()).updateCompraItem(id, input);
+    if (compra.supplier_id && input.variant_id) await upsertOffer(compra.supplier_id, input.variant_id, input.unit_cost);
+  });
+}
+
+/** "No se pidió" (con motivo) o volver a pedirlo. */
+export async function skipCompraItemAction(id: string, compraId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    await compraAbierta(compraId);
+    const skipped = str(fd, "skipped") === "1";
+    const reason = str(fd, "skip_reason").trim().slice(0, 300);
+    if (skipped && !reason) invalid("Poné por qué no se pidió (ej.: el proveedor no tenía stock).");
+    await (await getAdminRepo()).setCompraItemSkipped(id, skipped, reason);
   });
 }
 
@@ -862,6 +910,43 @@ export async function deleteCompraItemAction(id: string): Promise<ActionState> {
   return run(async () => {
     await (await getAdminRepo()).deleteCompraItem(id);
     return "Quitado.";
+  });
+}
+
+export async function addCompraExtraAction(compraId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    await compraAbierta(compraId);
+    const label = str(fd, "label").trim().slice(0, 80);
+    if (!label) invalid("Poné qué es el gasto (ej.: Envío).");
+    const amount = parsePriceToCents(str(fd, "amount"));
+    if (amount === null) invalid("Monto inválido.");
+    const mode = str(fd, "mode") === "unico" ? "unico" : "prorratear";
+    await (await getAdminRepo()).addCompraExtra(compraId, { label, amount, mode });
+    return "Gasto agregado.";
+  });
+}
+
+export async function deleteCompraExtraAction(id: string, compraId: string): Promise<ActionState> {
+  return run(async () => {
+    await compraAbierta(compraId);
+    await (await getAdminRepo()).deleteCompraExtra(id);
+  });
+}
+
+export async function addCompraPagoAction(compraId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const amount = parsePriceToCents(str(fd, "amount"));
+    if (amount === null || amount <= 0) invalid("Monto inválido.");
+    const d = str(fd, "paid_at").trim() || new Date().toISOString().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) invalid("Fecha inválida.");
+    await (await getAdminRepo()).addCompraPago(compraId, { amount, paid_at: d, note: str(fd, "note").trim().slice(0, 200) });
+    return "Pago registrado.";
+  });
+}
+
+export async function deleteCompraPagoAction(id: string): Promise<ActionState> {
+  return run(async () => {
+    await (await getAdminRepo()).deleteCompraPago(id);
   });
 }
 
@@ -954,7 +1039,9 @@ export async function addOfferToCompraAction(offerId: string, _prev: ActionState
     const name = offer.product_name ? `${offer.product_name}${offer.variant_name && offer.variant_name !== "Único" ? ` (${offer.variant_name})` : ""}` : offer.description;
     const compra = await repo.getCompra(compraId);
     if (!compra || compra.status === "recibido") invalid("Ese pedido de compra ya llegó; elegí otro.");
+    if (compra.supplier_id && compra.supplier_id !== offer.supplier_id) invalid(`Ese pedido es de ${compra.supplier_name}: cada pedido es de un solo proveedor.`);
     await repo.addCompraItem(compraId, {
+      extras: [],
       variant_id: offer.variant_id,
       product_name: name.slice(0, 160),
       supplier_name: offer.supplier_name,

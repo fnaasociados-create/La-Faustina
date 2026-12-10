@@ -33,6 +33,7 @@ import {
   CompraItem,
   CompraSummary,
 } from "@/lib/types";
+import { resumenCompra } from "@/lib/compras";
 import { serverKey } from "@/lib/server-key";
 import { site } from "@/config/site";
 import {
@@ -57,6 +58,8 @@ const FULL_PRODUCT = `${PRODUCT_FIELDS}, category:categories(${CATEGORY_FIELDS})
 
 type RawImage = Omit<ProductImage, "url">;
 
+const COMPRA_FIELDS =
+  "id,name,status,note,created_at,updated_at,received_at,supplier_id,supplier_name,supplier_phone,delivery_method,expected_at,shipped_at,tracking";
 const SUPPLIER_BUCKET = "supplier-images";
 const PO_FIELDS = "*, supplier:suppliers(name, whatsapp, min_order), items:purchase_order_items(qty_ordered, unit_cost)";
 type RawPO = Omit<PurchaseOrderSummary, "supplier_name" | "items_count" | "units" | "total"> & {
@@ -349,28 +352,32 @@ export async function createSupabaseRepos(): Promise<{ store: StoreRepository; a
       const rows = check(res) as { variant_id: string; cost: number; margin_pct: number | string | null }[];
       return Object.fromEntries(rows.map((r) => [r.variant_id, { cost: r.cost, margin_pct: r.margin_pct === null ? null : Number(r.margin_pct) }]));
     },
-    // ---------- Compras simples ----------
+    // ---------- Compras (un pedido = un proveedor) ----------
     async listCompras() {
       const rows = check(
-        await sb.from("compras").select("id,name,status,note,created_at,updated_at,received_at, items:compra_items(qty,unit_cost,sale_price)").order("created_at", { ascending: false }).limit(200),
-      ) as unknown as (Compra & { items: { qty: number; unit_cost: number; sale_price: number | null }[] })[];
-      return rows.map(({ items, ...c }): CompraSummary => ({
-        ...c,
-        items: items.length,
-        units: items.reduce((s, i) => s + i.qty, 0),
-        total_cost: items.reduce((s, i) => s + i.qty * i.unit_cost, 0),
-        total_sale: items.reduce((s, i) => s + i.qty * (i.sale_price ?? 0), 0),
-      }));
+        await sb.from("compras").select(`${COMPRA_FIELDS}, items:compra_items(qty,unit_cost,sale_price,skipped,extras), extras:compra_extras(amount), pagos:compra_pagos(amount)`)
+          .order("created_at", { ascending: false }).limit(200),
+      ) as unknown as (Compra & {
+        items: Pick<CompraItem, "qty" | "unit_cost" | "sale_price" | "skipped" | "extras">[];
+        extras: { amount: number }[];
+        pagos: { amount: number }[];
+      })[];
+      return rows.map(({ items, extras, pagos, ...c }): CompraSummary => ({ ...c, ...resumenCompra(items, extras, pagos) }));
     },
     async getCompra(id) {
       const row = check(
-        await sb.from("compras").select("id,name,status,note,created_at,updated_at,received_at, items:compra_items(*)").eq("id", id).maybeSingle(),
-      ) as unknown as (Compra & { items: CompraItem[] }) | null;
+        await sb.from("compras").select(`${COMPRA_FIELDS}, items:compra_items(*), extras:compra_extras(*), pagos:compra_pagos(*)`).eq("id", id).maybeSingle(),
+      ) as unknown as CompraDetail | null;
       if (!row) return null;
-      return { ...row, items: [...row.items].sort((a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at)) } as CompraDetail;
+      return {
+        ...row,
+        items: [...row.items].sort((a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at)),
+        extras: [...row.extras].sort((a, b) => a.created_at.localeCompare(b.created_at)),
+        pagos: [...row.pagos].sort((a, b) => a.paid_at.localeCompare(b.paid_at) || a.created_at.localeCompare(b.created_at)),
+      };
     },
-    async createCompra(name) {
-      return (check(await sb.from("compras").insert({ name }).select("id").single()) as { id: string }).id;
+    async createCompra(input) {
+      return (check(await sb.from("compras").insert(input).select("id").single()) as { id: string }).id;
     },
     async receiveCompra(id) {
       const { data, error } = await sb.rpc("admin_receive_compra", { p_compra: id });
@@ -386,16 +393,19 @@ export async function createSupabaseRepos(): Promise<{ store: StoreRepository; a
     async duplicateCompra(id, name) {
       const src = await admin.getCompra(id);
       if (!src) throw new StoreError("NOT_FOUND", "Pedido de compra inexistente.");
-      const newId = await admin.createCompra(name);
+      const newId = await admin.createCompra({ name, supplier_id: src.supplier_id, supplier_name: src.supplier_name, supplier_phone: src.supplier_phone });
       if (src.items.length) {
         check(
           await sb.from("compra_items").insert(
             src.items.map((i, n) => ({
               compra_id: newId, variant_id: i.variant_id, product_name: i.product_name, supplier_name: i.supplier_name, supplier_phone: i.supplier_phone,
-              qty: i.qty, unit_cost: i.unit_cost, sale_price: i.sale_price, sort_order: n,
+              qty: i.qty, unit_cost: i.unit_cost, sale_price: i.sale_price, extras: i.extras, sort_order: n,
             })),
           ),
         );
+      }
+      if (src.extras.length) {
+        check(await sb.from("compra_extras").insert(src.extras.map((e) => ({ compra_id: newId, label: e.label, amount: e.amount, mode: e.mode }))));
       }
       return newId;
     },
@@ -408,8 +418,23 @@ export async function createSupabaseRepos(): Promise<{ store: StoreRepository; a
     async updateCompraItem(id, input) {
       check(await sb.from("compra_items").update(input).eq("id", id));
     },
+    async setCompraItemSkipped(id, skipped, reason) {
+      check(await sb.from("compra_items").update({ skipped, skip_reason: skipped ? reason : "" }).eq("id", id));
+    },
     async deleteCompraItem(id) {
       check(await sb.from("compra_items").delete().eq("id", id));
+    },
+    async addCompraExtra(compraId, input) {
+      check(await sb.from("compra_extras").insert({ ...input, compra_id: compraId }));
+    },
+    async deleteCompraExtra(id) {
+      check(await sb.from("compra_extras").delete().eq("id", id));
+    },
+    async addCompraPago(compraId, input) {
+      check(await sb.from("compra_pagos").insert({ ...input, compra_id: compraId }));
+    },
+    async deleteCompraPago(id) {
+      check(await sb.from("compra_pagos").delete().eq("id", id));
     },
     async setVariantCost(variantId, cost) {
       if (!cost) {

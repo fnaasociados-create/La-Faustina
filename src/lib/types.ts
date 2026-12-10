@@ -465,6 +465,9 @@ export type MarkPaidResult = "ok" | "ya_pagado" | "cancelado" | "monto" | "no_en
 export const COMPRA_STATUSES = ["armando", "comprado", "recibido"] as const;
 export type CompraStatus = (typeof COMPRA_STATUSES)[number];
 
+export const DELIVERY_METHODS = ["retiro", "envio"] as const;
+export type DeliveryMethod = (typeof DELIVERY_METHODS)[number];
+
 export type Compra = {
   id: string;
   name: string;
@@ -473,7 +476,21 @@ export type Compra = {
   created_at: string;
   updated_at: string;
   received_at: string | null;
+  /** Un pedido = un proveedor. */
+  supplier_id: string | null;
+  supplier_name: string;
+  supplier_phone: string;
+  /** Retiramos nosotros o lo manda el proveedor. */
+  delivery_method: DeliveryMethod | null;
+  /** Fecha estimada de llegada / retiro (YYYY-MM-DD). */
+  expected_at: string | null;
+  /** Cuándo lo despachó el proveedor (YYYY-MM-DD). */
+  shipped_at: string | null;
+  tracking: string;
 };
+
+/** Gasto extra por unidad de un producto (ej.: grabado). Centavos. */
+export type CompraItemExtra = { label: string; amount: number };
 
 export type CompraItem = {
   id: string;
@@ -488,11 +505,22 @@ export type CompraItem = {
   unit_cost: number;
   /** Precio de venta por unidad, en centavos (null = sin definir). */
   sale_price: number | null;
+  /** "No se pidió" (ej.: el proveedor no tenía stock). No suma ni entra al stock. */
+  skipped: boolean;
+  skip_reason: string;
+  extras: CompraItemExtra[];
   sort_order: number;
   created_at: string;
 };
 
-export type CompraItemInput = Pick<CompraItem, "variant_id" | "product_name" | "supplier_name" | "supplier_phone" | "qty" | "unit_cost" | "sale_price">;
+/** Gasto del pedido entero: se prorratea entre los productos o queda como gasto único. */
+export type CompraExtra = { id: string; compra_id: string; label: string; amount: number; mode: "prorratear" | "unico"; created_at: string };
+export type CompraPago = { id: string; compra_id: string; amount: number; paid_at: string; note: string; created_at: string };
 
-export type CompraSummary = Compra & { items: number; units: number; total_cost: number; total_sale: number };
-export type CompraDetail = Compra & { items: CompraItem[] };
+export type CompraItemInput = Pick<CompraItem, "variant_id" | "product_name" | "supplier_name" | "supplier_phone" | "qty" | "unit_cost" | "sale_price" | "extras">;
+
+export type CompraDetail = Compra & { items: CompraItem[]; extras: CompraExtra[]; pagos: CompraPago[] };
+export type CompraSummary = Compra & { items: number; units: number; total_cost: number; total_sale: number; paid: number };
+
+export type CompraUpdate = Pick<Compra, "name" | "status" | "note" | "delivery_method" | "expected_at" | "shipped_at" | "tracking">;
+export type CompraCreate = Pick<Compra, "name" | "supplier_id" | "supplier_name" | "supplier_phone">;

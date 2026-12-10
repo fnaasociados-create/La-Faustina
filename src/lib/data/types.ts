@@ -29,9 +29,12 @@ import type {
   PackingOrder,
   MarkPaidResult,
   ServerOrder,
+  CompraCreate,
   CompraDetail,
+  CompraExtra,
+  CompraPago,
+  CompraUpdate,
   CompraItemInput,
-  CompraStatus,
   CompraSummary,
 } from "@/lib/types";
 import type {
@@ -114,18 +117,23 @@ export interface AdminRepository {
   getVariantCosts(variantIds: string[]): Promise<Record<string, VariantCost>>;
   setVariantCost(variantId: string, cost: VariantCost | null): Promise<void>;
 
-  // Compras simples
+  // Compras (un pedido = un proveedor)
   listCompras(): Promise<CompraSummary[]>;
   getCompra(id: string): Promise<CompraDetail | null>;
-  createCompra(name: string): Promise<string>;
-  updateCompra(id: string, input: { name: string; status: CompraStatus; note: string }): Promise<void>;
-  /** Llegó el pedido: suma al stock los productos vinculados (una sola vez). Devuelve unidades sumadas. */
+  createCompra(input: CompraCreate): Promise<string>;
+  updateCompra(id: string, input: CompraUpdate): Promise<void>;
+  /** Llegó el pedido: suma al stock los productos pedidos (una sola vez). Devuelve unidades sumadas. */
   receiveCompra(id: string): Promise<number>;
   deleteCompra(id: string): Promise<void>;
   duplicateCompra(id: string, name: string): Promise<string>;
   addCompraItem(compraId: string, input: CompraItemInput): Promise<void>;
   updateCompraItem(id: string, input: CompraItemInput): Promise<void>;
+  setCompraItemSkipped(id: string, skipped: boolean, reason: string): Promise<void>;
   deleteCompraItem(id: string): Promise<void>;
+  addCompraExtra(compraId: string, input: Pick<CompraExtra, "label" | "amount" | "mode">): Promise<void>;
+  deleteCompraExtra(id: string): Promise<void>;
+  addCompraPago(compraId: string, input: Pick<CompraPago, "amount" | "paid_at" | "note">): Promise<void>;
+  deleteCompraPago(id: string): Promise<void>;
   updateVariant(id: string, input: VariantInput): Promise<void>;
   deleteVariant(id: string): Promise<void>;
   bulkUpdateStock(updates: StockUpdate[]): Promise<void>;

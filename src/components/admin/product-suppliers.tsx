@@ -34,7 +34,7 @@ export function ProductSuppliers({
 }) {
   const known = suppliers.map((s) => ({ name: s.name, phone: s.whatsapp }));
   const phoneOf = new Map(suppliers.map((s) => [s.id, s.whatsapp]));
-  const abiertas = compras.filter((c) => c.status === "armando");
+  const abiertas = compras.filter((c) => c.status !== "recibido");
   const multi = variants.length > 1;
 
   return (
@@ -91,11 +91,11 @@ export function ProductSuppliers({
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         {current !== o.cost && <ConfirmAction action={useOfferCostAction.bind(null, o.id)} label="Usar este costo" confirmLabel="¿Usar este costo?" className={btn.small} />}
                         {wa && <a href={wa} target="_blank" rel="noopener" className={btn.small}>WhatsApp ↗</a>}
-                        {abiertas.length > 0 && (
+                        {abiertas.some((c) => !c.supplier_id || c.supplier_id === o.supplier_id) && (
                           <ActionForm action={addOfferToCompraAction.bind(null, o.id)} className="flex flex-wrap items-center gap-1">
                             <input name="qty" type="number" min={1} defaultValue={1} aria-label="Cantidad" className="h-8 w-16 rounded-md border border-carbon/15 px-2 text-sm" />
                             <select name="compra_id" aria-label="Pedido de compra" className="h-8 max-w-44 rounded-md border border-carbon/15 px-1 text-sm">
-                              {abiertas.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                              {abiertas.filter((c) => !c.supplier_id || c.supplier_id === o.supplier_id).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                             </select>
                             <SubmitButton variant="small">+ A la compra</SubmitButton>
                           </ActionForm>

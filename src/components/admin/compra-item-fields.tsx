@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { field } from "@/components/ui/styles";
 import { formatPrice, parsePriceToCents, centsToInput } from "@/lib/format";
-import { CompraSupplierFields } from "./compra-supplier-fields";
 
 export type ProductOption = { id: string; label: string; price: number; cost: number | null };
 export type ProductGroup = { category: string; options: ProductOption[] };
@@ -16,14 +15,12 @@ export function CompraItemFields({
   idPrefix,
   groups,
   categories,
-  known,
   item,
 }: {
   idPrefix: string;
   groups: ProductGroup[];
   categories: { id: string; name: string }[];
-  known: { name: string; phone: string }[];
-  item?: { variant_id: string | null; supplier_name: string; supplier_phone: string; qty: number; unit_cost: number };
+  item?: { variant_id: string | null; qty: number; unit_cost: number; extras: { label: string; amount: number }[] };
 }) {
   const all = groups.flatMap((g) => g.options);
   const [mode, setMode] = useState<"existente" | "nuevo">(all.length ? "existente" : "nuevo");
@@ -32,12 +29,19 @@ export function CompraItemFields({
   const [newPrice, setNewPrice] = useState("");
   const [cost, setCost] = useState(item ? centsToInput(item.unit_cost) : "");
   const [qty, setQty] = useState(String(item?.qty ?? 1));
+  const [extras, setExtras] = useState(() => {
+    const base = (item?.extras ?? []).map((e) => ({ label: e.label, amount: centsToInput(e.amount) }));
+    while (base.length < 3) base.push({ label: "", amount: "" });
+    return base;
+  });
+  const extraUnit = extras.reduce((s, e) => s + (parsePriceToCents(e.amount) ?? 0), 0);
 
   const selected = all.find((o) => o.id === variantId);
   const price = mode === "existente" ? (selected?.price ?? null) : parsePriceToCents(newPrice);
   const c = parsePriceToCents(cost);
   const q = Number(qty) || 0;
-  const gain = price !== null && c !== null ? price - c : null;
+  const unitTotal = c !== null ? c + extraUnit : null;
+  const gain = price !== null && unitTotal !== null ? price - unitTotal : null;
 
   return (
     <div className="space-y-3">
@@ -103,10 +107,6 @@ export function CompraItemFields({
         )}
       </fieldset>
 
-      <div className="grid gap-2 sm:grid-cols-2">
-        <CompraSupplierFields idPrefix={idPrefix} known={known} name={item?.supplier_name} phone={item?.supplier_phone} />
-      </div>
-
       <div className="grid gap-2 sm:grid-cols-[0.6fr_1fr_1.4fr] sm:items-end">
         <div>
           <label htmlFor={`${idPrefix}-qty`} className="text-xs text-carbon-500">Cantidad *</label>
@@ -117,12 +117,41 @@ export function CompraItemFields({
           <input id={`${idPrefix}-cost`} name="cost" required inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="10000" className={field} />
         </div>
         <p className="pb-2 text-xs text-carbon-500">
-          {c !== null && q > 0 ? <>Gastamos <strong className="text-carbon-700">{formatPrice(c * q)}</strong></> : "Poné cantidad y costo."}
-          {gain !== null && c ? (
-            <> · ganamos <strong className={gain < 0 ? "text-punzo" : "text-campo"}>{formatPrice(gain)}</strong> c/u ({String(Math.round((gain / c) * 1000) / 10).replace(".", ",")} %)</>
+          {unitTotal !== null && q > 0 ? <>Gastamos <strong className="text-carbon-700">{formatPrice(unitTotal * q)}</strong></> : "Poné cantidad y costo."}
+          {gain !== null && unitTotal ? (
+            <> · ganamos <strong className={gain < 0 ? "text-punzo" : "text-campo"}>{formatPrice(gain)}</strong> c/u ({String(Math.round((gain / unitTotal) * 1000) / 10).replace(".", ",")} %)</>
           ) : null}
         </p>
       </div>
+
+      <details className="rounded-md border border-carbon/10 p-3" open={extras.some((e) => e.label || e.amount)}>
+        <summary className="cursor-pointer text-sm text-carbon-700">+ Gasto extra de este producto, por unidad (ej.: grabado)</summary>
+        <div className="mt-2 space-y-2">
+          {extras.map((e, n) => (
+            <div key={n} className="grid grid-cols-[1fr_0.7fr] gap-2">
+              <input
+                name={`extra_label_${n + 1}`}
+                value={e.label}
+                onChange={(ev) => setExtras((xs) => xs.map((x, k) => (k === n ? { ...x, label: ev.target.value } : x)))}
+                placeholder={n === 0 ? "Grabado" : "Otro gasto (opcional)"}
+                aria-label="Gasto extra"
+                maxLength={60}
+                className={field}
+              />
+              <input
+                name={`extra_amount_${n + 1}`}
+                value={e.amount}
+                onChange={(ev) => setExtras((xs) => xs.map((x, k) => (k === n ? { ...x, amount: ev.target.value } : x)))}
+                placeholder="$ por unidad"
+                aria-label="Monto por unidad"
+                inputMode="decimal"
+                className={field}
+              />
+            </div>
+          ))}
+          <p className="text-xs text-carbon-500">Se ve aparte en el producto y se suma a su costo cuando llega el pedido.</p>
+        </div>
+      </details>
     </div>
   );
 }

@@ -31,9 +31,12 @@ import {
   type ServerOrder,
   Compra,
   CompraDetail,
+  CompraExtra,
   CompraItem,
+  CompraPago,
   CompraSummary,
 } from "@/lib/types";
+import { calcCompra, resumenCompra } from "@/lib/compras";
 import { qualifiesForFreeShipping } from "@/lib/shipping";
 import { StoreError, type AdminRepository, type StoreRepository, type VariantCost } from "@/lib/data/types";
 import { buildCard, matchesSearch, productSearchText, sortCards } from "@/lib/data/shared";
@@ -67,6 +70,8 @@ type DemoData = {
   variant_costs?: Record<string, VariantCost>;
   compras?: Compra[];
   compra_items?: CompraItem[];
+  compra_extras?: CompraExtra[];
+  compra_pagos?: CompraPago[];
 };
 
 type DemoPO = {
@@ -146,6 +151,24 @@ export const ALLOWED_IMAGE_TYPES: Record<string, string> = {
   "image/jpeg": "jpg",
   "image/png": "png",
 };
+
+/** Pedidos de compra guardados antes de los campos nuevos. */
+function normCompra(c: Compra): Compra {
+  return {
+    ...c,
+    received_at: c.received_at ?? null,
+    supplier_id: c.supplier_id ?? null,
+    supplier_name: c.supplier_name ?? "",
+    supplier_phone: c.supplier_phone ?? "",
+    delivery_method: c.delivery_method ?? null,
+    expected_at: c.expected_at ?? null,
+    shipped_at: c.shipped_at ?? null,
+    tracking: c.tracking ?? "",
+  };
+}
+function normItem(i: CompraItem): CompraItem {
+  return { ...i, variant_id: i.variant_id ?? null, skipped: i.skipped ?? false, skip_reason: i.skip_reason ?? "", extras: i.extras ?? [] };
+}
 
 export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promise<string | null> }) {
   const file = path.join(opts.dir, "demo-db.json");
@@ -710,35 +733,38 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
       return Object.fromEntries(variantIds.filter((id) => all[id]).map((id) => [id, all[id]]));
     },
 
-    // ---------- Compras simples ----------
+    // ---------- Compras (un pedido = un proveedor) ----------
     listCompras: () =>
       read((d) =>
         [...(d.compras ?? [])]
           .sort((a, b) => b.created_at.localeCompare(a.created_at))
-          .map((c): CompraSummary => {
-            const items = (d.compra_items ?? []).filter((i) => i.compra_id === c.id);
-            return {
-              ...c,
-              items: items.length,
-              units: items.reduce((s, i) => s + i.qty, 0),
-              total_cost: items.reduce((s, i) => s + i.qty * i.unit_cost, 0),
-              total_sale: items.reduce((s, i) => s + i.qty * (i.sale_price ?? 0), 0),
-            };
-          }),
+          .map((c): CompraSummary => ({
+            ...normCompra(c),
+            ...resumenCompra(
+              (d.compra_items ?? []).filter((i) => i.compra_id === c.id).map(normItem),
+              (d.compra_extras ?? []).filter((e) => e.compra_id === c.id),
+              (d.compra_pagos ?? []).filter((x) => x.compra_id === c.id),
+            ),
+          })),
       ),
 
     getCompra: (id) =>
       read((d): CompraDetail | null => {
         const c = (d.compras ?? []).find((x) => x.id === id);
         if (!c) return null;
-        return { ...c, items: (d.compra_items ?? []).filter((i) => i.compra_id === id).sort((a, b) => a.sort_order - b.sort_order) };
+        return {
+          ...normCompra(c),
+          items: (d.compra_items ?? []).filter((i) => i.compra_id === id).sort((a, b) => a.sort_order - b.sort_order).map(normItem),
+          extras: (d.compra_extras ?? []).filter((e) => e.compra_id === id),
+          pagos: (d.compra_pagos ?? []).filter((x) => x.compra_id === id).sort((a, b) => a.paid_at.localeCompare(b.paid_at)),
+        };
       }),
 
-    createCompra: (name) =>
+    createCompra: (input) =>
       write((d) => {
         const now = new Date().toISOString();
         const id = randomUUID();
-        (d.compras ??= []).push({ id, name, status: "armando", note: "", created_at: now, updated_at: now, received_at: null });
+        (d.compras ??= []).push(normCompra({ id, status: "armando", note: "", created_at: now, updated_at: now, received_at: null, ...input } as Compra));
         return id;
       }),
 
@@ -748,14 +774,21 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
         const c = (d.compras ?? []).find((x) => x.id === id);
         if (!c) throw new StoreError("NOT_FOUND", "Pedido de compra inexistente.");
         if (c.status === "recibido") throw new StoreError("INVALID_ORDER", "Este pedido ya se recibió y se sumó al stock.");
+        const detail = {
+          items: (d.compra_items ?? []).filter((i) => i.compra_id === id).map(normItem),
+          extras: (d.compra_extras ?? []).filter((e) => e.compra_id === id),
+          pagos: [],
+        };
+        const calc = calcCompra(detail);
         let units = 0;
-        for (const i of (d.compra_items ?? []).filter((x) => x.compra_id === id && x.variant_id)) {
+        for (const l of calc.lineas.filter((x) => x.item.variant_id)) {
+          const i = l.item;
           applyMovement(d, { variantId: i.variant_id!, qty: i.qty, kind: "compra", refType: "compra", refId: id, key: `compra:${i.id}`, note: `Compra: ${c.name}`.slice(0, 300), actor });
           units += i.qty;
           const v = d.variants.find((x) => x.id === i.variant_id);
           (d.variant_costs ??= {})[i.variant_id!] = {
-            cost: i.unit_cost,
-            margin_pct: v && i.unit_cost > 0 ? Math.min(10000, Math.max(-100, Math.round(((v.price - i.unit_cost) / i.unit_cost) * 10000) / 100)) : null,
+            cost: l.finalUnit,
+            margin_pct: v && l.finalUnit > 0 ? Math.min(10000, Math.max(-100, Math.round(((v.price - l.finalUnit) / l.finalUnit) * 10000) / 100)) : null,
           };
         }
         const now = new Date().toISOString();
@@ -775,6 +808,8 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
       write((d) => {
         d.compras = (d.compras ?? []).filter((x) => x.id !== id);
         d.compra_items = (d.compra_items ?? []).filter((x) => x.compra_id !== id);
+        d.compra_extras = (d.compra_extras ?? []).filter((x) => x.compra_id !== id);
+        d.compra_pagos = (d.compra_pagos ?? []).filter((x) => x.compra_id !== id);
       }),
 
     duplicateCompra: (id, name) =>
@@ -783,9 +818,16 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
         if (!src) throw new StoreError("NOT_FOUND", "Pedido de compra inexistente.");
         const now = new Date().toISOString();
         const newId = randomUUID();
-        (d.compras ??= []).push({ id: newId, name, status: "armando", note: "", created_at: now, updated_at: now, received_at: null });
-        const items = (d.compra_items ??= []).filter((i) => i.compra_id === id);
-        for (const i of items) d.compra_items.push({ ...i, id: randomUUID(), compra_id: newId, created_at: now });
+        (d.compras ??= []).push(normCompra({
+          ...normCompra(src), id: newId, name, status: "armando", note: "", created_at: now, updated_at: now, received_at: null,
+          delivery_method: null, expected_at: null, shipped_at: null, tracking: "",
+        }));
+        for (const i of (d.compra_items ??= []).filter((x) => x.compra_id === id)) {
+          d.compra_items.push({ ...normItem(i), id: randomUUID(), compra_id: newId, skipped: false, skip_reason: "", created_at: now });
+        }
+        for (const e of (d.compra_extras ??= []).filter((x) => x.compra_id === id)) {
+          d.compra_extras.push({ ...e, id: randomUUID(), compra_id: newId, created_at: now });
+        }
         return newId;
       }),
 
@@ -794,7 +836,7 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
         if (!(d.compras ?? []).some((c) => c.id === compraId)) throw new StoreError("NOT_FOUND", "Pedido de compra inexistente.");
         const list = (d.compra_items ??= []);
         const sort = Math.max(-1, ...list.filter((i) => i.compra_id === compraId).map((i) => i.sort_order)) + 1;
-        list.push({ ...input, id: randomUUID(), compra_id: compraId, sort_order: sort, created_at: new Date().toISOString() });
+        list.push({ ...input, skipped: false, skip_reason: "", id: randomUUID(), compra_id: compraId, sort_order: sort, created_at: new Date().toISOString() });
       }),
 
     updateCompraItem: (id, input) =>
@@ -804,9 +846,36 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
         Object.assign(i, input);
       }),
 
+    setCompraItemSkipped: (id, skipped, reason) =>
+      write((d) => {
+        const i = (d.compra_items ?? []).find((x) => x.id === id);
+        if (!i) throw new StoreError("NOT_FOUND", "Ítem inexistente.");
+        Object.assign(i, { skipped, skip_reason: skipped ? reason : "" });
+      }),
+
     deleteCompraItem: (id) =>
       write((d) => {
         d.compra_items = (d.compra_items ?? []).filter((x) => x.id !== id);
+      }),
+
+    addCompraExtra: (compraId, input) =>
+      write((d) => {
+        (d.compra_extras ??= []).push({ ...input, id: randomUUID(), compra_id: compraId, created_at: new Date().toISOString() });
+      }),
+
+    deleteCompraExtra: (id) =>
+      write((d) => {
+        d.compra_extras = (d.compra_extras ?? []).filter((x) => x.id !== id);
+      }),
+
+    addCompraPago: (compraId, input) =>
+      write((d) => {
+        (d.compra_pagos ??= []).push({ ...input, id: randomUUID(), compra_id: compraId, created_at: new Date().toISOString() });
+      }),
+
+    deleteCompraPago: (id) =>
+      write((d) => {
+        d.compra_pagos = (d.compra_pagos ?? []).filter((x) => x.id !== id);
       }),
 
     setVariantCost: async (variantId, cost) =>
