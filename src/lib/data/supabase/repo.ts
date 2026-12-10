@@ -352,7 +352,7 @@ export async function createSupabaseRepos(): Promise<{ store: StoreRepository; a
     // ---------- Compras simples ----------
     async listCompras() {
       const rows = check(
-        await sb.from("compras").select("id,name,status,note,created_at,updated_at, items:compra_items(qty,unit_cost,sale_price)").order("created_at", { ascending: false }).limit(200),
+        await sb.from("compras").select("id,name,status,note,created_at,updated_at,received_at, items:compra_items(qty,unit_cost,sale_price)").order("created_at", { ascending: false }).limit(200),
       ) as unknown as (Compra & { items: { qty: number; unit_cost: number; sale_price: number | null }[] })[];
       return rows.map(({ items, ...c }): CompraSummary => ({
         ...c,
@@ -364,13 +364,18 @@ export async function createSupabaseRepos(): Promise<{ store: StoreRepository; a
     },
     async getCompra(id) {
       const row = check(
-        await sb.from("compras").select("id,name,status,note,created_at,updated_at, items:compra_items(*)").eq("id", id).maybeSingle(),
+        await sb.from("compras").select("id,name,status,note,created_at,updated_at,received_at, items:compra_items(*)").eq("id", id).maybeSingle(),
       ) as unknown as (Compra & { items: CompraItem[] }) | null;
       if (!row) return null;
       return { ...row, items: [...row.items].sort((a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at)) } as CompraDetail;
     },
     async createCompra(name) {
       return (check(await sb.from("compras").insert({ name }).select("id").single()) as { id: string }).id;
+    },
+    async receiveCompra(id) {
+      const { data, error } = await sb.rpc("admin_receive_compra", { p_compra: id });
+      if (error) fail(error);
+      return data as number;
     },
     async updateCompra(id, input) {
       check(await sb.from("compras").update({ ...input, updated_at: new Date().toISOString() }).eq("id", id));
@@ -386,7 +391,7 @@ export async function createSupabaseRepos(): Promise<{ store: StoreRepository; a
         check(
           await sb.from("compra_items").insert(
             src.items.map((i, n) => ({
-              compra_id: newId, product_name: i.product_name, supplier_name: i.supplier_name, supplier_phone: i.supplier_phone,
+              compra_id: newId, variant_id: i.variant_id, product_name: i.product_name, supplier_name: i.supplier_name, supplier_phone: i.supplier_phone,
               qty: i.qty, unit_cost: i.unit_cost, sale_price: i.sale_price, sort_order: n,
             })),
           ),

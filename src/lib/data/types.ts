@@ -119,6 +119,8 @@ export interface AdminRepository {
   getCompra(id: string): Promise<CompraDetail | null>;
   createCompra(name: string): Promise<string>;
   updateCompra(id: string, input: { name: string; status: CompraStatus; note: string }): Promise<void>;
+  /** Llegó el pedido: suma al stock los productos vinculados (una sola vez). Devuelve unidades sumadas. */
+  receiveCompra(id: string): Promise<number>;
   deleteCompra(id: string): Promise<void>;
   duplicateCompra(id: string, name: string): Promise<string>;
   addCompraItem(compraId: string, input: CompraItemInput): Promise<void>;

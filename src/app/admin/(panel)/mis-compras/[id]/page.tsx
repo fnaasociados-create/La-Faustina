@@ -7,13 +7,13 @@ import { site } from "@/config/site";
 import { mensajeProveedor, mesActual, porProveedor } from "@/lib/compras";
 import { PageHeader } from "@/components/admin/page-header";
 import { ActionForm, ConfirmAction, SubmitButton } from "@/components/admin/action-form";
-import { PriceCalc } from "@/components/admin/price-calc";
-import { CompraSupplierFields } from "@/components/admin/compra-supplier-fields";
+import { CompraItemFields, type ProductGroup } from "@/components/admin/compra-item-fields";
 import {
   addCompraItemAction,
   deleteCompraAction,
   deleteCompraItemAction,
   duplicateCompraAction,
+  receiveCompraAction,
   updateCompraAction,
   updateCompraItemAction,
 } from "@/app/admin/actions";
@@ -31,7 +31,19 @@ export default async function CompraPage({ params }: PageProps<"/admin/mis-compr
   const compra = await repo.getCompra(id);
   if (!compra) notFound();
 
-  const suppliers = await repo.listSuppliers().catch(() => []);
+  const [suppliers, products, categories] = await Promise.all([repo.listSuppliers().catch(() => []), repo.listProducts(), repo.listCategories()]);
+  const costs = await repo.getVariantCosts(products.flatMap((p) => p.variants.map((v) => v.id)));
+  const byCat = new Map<string, ProductGroup["options"]>();
+  for (const p of products) {
+    const key = p.category_name ?? "Sin categoría";
+    for (const v of p.variants) {
+      byCat.set(key, [...(byCat.get(key) ?? []), { id: v.id, label: p.variants.length > 1 ? `${p.name} · ${v.name}` : p.name, price: v.price, cost: costs[v.id]?.cost ?? null }]);
+    }
+  }
+  const groups: ProductGroup[] = [...byCat.entries()].sort(([a], [b]) => a.localeCompare(b, "es")).map(([category, options]) => ({ category, options }));
+  const cats = categories.map((c) => ({ id: c.id, name: c.name }));
+  const recibido = compra.status === "recibido";
+  const sinVincular = compra.items.filter((i) => !i.variant_id).length;
   const known = new Map<string, { name: string; phone: string }>();
   for (const s of suppliers) known.set(s.name.toLowerCase(), { name: s.name, phone: s.whatsapp });
   for (const i of compra.items) if (i.supplier_name && !known.has(i.supplier_name.toLowerCase())) known.set(i.supplier_name.toLowerCase(), { name: i.supplier_name, phone: i.supplier_phone });
@@ -46,7 +58,7 @@ export default async function CompraPage({ params }: PageProps<"/admin/mis-compr
   return (
     <>
       <p className="mb-2 text-sm"><Link href="/admin/mis-compras" className="text-cuero hover:underline">← Compras</Link></p>
-      <PageHeader title={compra.name} description={`Creado el ${formatDate(compra.created_at)} · ${compra.status === "comprado" ? "Comprado" : "Armando"}`} />
+      <PageHeader title={compra.name} description={`Creado el ${formatDate(compra.created_at)} · ${recibido ? `Llegó el ${formatDate(compra.received_at ?? compra.updated_at)} y se sumó al stock` : compra.status === "comprado" ? "Pedido hecho, esperando que llegue" : "Armando"}`} />
 
       {/* Totales */}
       <div className="mb-6 grid gap-3 sm:grid-cols-4">
@@ -57,14 +69,28 @@ export default async function CompraPage({ params }: PageProps<"/admin/mis-compr
       </div>
       {sinPrecio > 0 && <p className="mb-4 text-sm text-carbon-500">{sinPrecio} producto{sinPrecio === 1 ? "" : "s"} sin precio de venta: no entra{sinPrecio === 1 ? "" : "n"} en &quot;Venderíamos&quot;.</p>}
 
+      {/* Llegó */}
+      {!recibido && compra.items.length > 0 && (
+        <section className="mb-6 rounded-lg border border-campo/40 bg-campo/5 p-5">
+          <h2 className="mb-1 font-semibold">¿Llegó el pedido?</h2>
+          <p className="mb-3 text-sm text-carbon-700">
+            Cuando lo tengan y esté todo bien, tocá el botón: se suma al stock de cada producto, queda en Movimientos de stock y se actualiza el costo (el precio de venta no cambia).
+            {sinVincular > 0 && <strong className="text-punzo"> Ojo: {sinVincular} ítem{sinVincular === 1 ? "" : "s"} sin producto conectado no se va{sinVincular === 1 ? "" : "n"} a sumar; conectalo{sinVincular === 1 ? "" : "s"} con &quot;Editar&quot;.</strong>}
+          </p>
+          <ConfirmAction action={receiveCompraAction.bind(null, compra.id)} label="📦 Llegó el pedido: sumar al stock" confirmLabel="¿Confirmás que llegó todo? Se suma al stock" className={btn.primary} />
+        </section>
+      )}
+
       {/* Agregar */}
-      <section className="mb-6 rounded-lg border border-cuero/30 bg-white p-5">
-        <h2 className="mb-3 font-semibold">Agregar al pedido</h2>
-        <ActionForm action={addCompraItemAction.bind(null, compra.id)} resetOnSuccess key={compra.items.length} className="space-y-3">
-          <ItemFields idPrefix="nuevo" known={knownList} />
-          <SubmitButton>+ Agregar</SubmitButton>
-        </ActionForm>
-      </section>
+      {!recibido && (
+        <section className="mb-6 rounded-lg border border-cuero/30 bg-white p-5">
+          <h2 className="mb-3 font-semibold">Agregar al pedido</h2>
+          <ActionForm action={addCompraItemAction.bind(null, compra.id)} resetOnSuccess key={compra.items.length} className="space-y-3">
+            <CompraItemFields idPrefix="nuevo" groups={groups} categories={cats} known={knownList} />
+            <SubmitButton>+ Agregar</SubmitButton>
+          </ActionForm>
+        </section>
+      )}
 
       {/* Por proveedor */}
       {grupos.length === 0 ? (
@@ -88,16 +114,18 @@ export default async function CompraPage({ params }: PageProps<"/admin/mis-compr
                   {g.items.map((i) => (
                     <li key={i.id} className="px-4 py-3">
                       <ItemRow item={i} />
-                      <details className="mt-2">
-                        <summary className="cursor-pointer text-xs text-cuero">Editar</summary>
-                        <ActionForm action={updateCompraItemAction.bind(null, i.id)} className="mt-2 space-y-3">
-                          <ItemFields idPrefix={i.id} known={knownList} item={i} />
-                          <div className="flex flex-wrap gap-2">
-                            <SubmitButton variant="small">Guardar</SubmitButton>
-                            <ConfirmAction action={deleteCompraItemAction.bind(null, i.id)} label="Quitar" className={btn.small} />
-                          </div>
-                        </ActionForm>
-                      </details>
+                      {!recibido && (
+                        <details className="mt-2" open={!i.variant_id}>
+                          <summary className="cursor-pointer text-xs text-cuero">Editar</summary>
+                          <ActionForm action={updateCompraItemAction.bind(null, i.id, compra.id)} className="mt-2 space-y-3">
+                            <CompraItemFields idPrefix={i.id} groups={groups} categories={cats} known={knownList} item={i} />
+                            <div className="flex flex-wrap gap-2">
+                              <SubmitButton variant="small">Guardar</SubmitButton>
+                              <ConfirmAction action={deleteCompraItemAction.bind(null, i.id)} label="Quitar" className={btn.small} />
+                            </div>
+                          </ActionForm>
+                        </details>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -116,10 +144,14 @@ export default async function CompraPage({ params }: PageProps<"/admin/mis-compr
               <label htmlFor="c-name" className="text-xs text-carbon-500">Nombre</label>
               <input id="c-name" name="name" required maxLength={120} defaultValue={compra.name} className={field} />
             </div>
-            <div className="flex gap-4 text-sm">
-              <label className="flex items-center gap-2"><input type="radio" name="status" value="armando" defaultChecked={compra.status === "armando"} className="accent-cuero" /> Armando</label>
-              <label className="flex items-center gap-2"><input type="radio" name="status" value="comprado" defaultChecked={compra.status === "comprado"} className="accent-cuero" /> Ya lo compramos</label>
-            </div>
+            {recibido ? (
+              <p className="text-sm font-medium text-campo">✓ Llegó y se sumó al stock.</p>
+            ) : (
+              <div className="flex flex-wrap gap-4 text-sm">
+                <label className="flex items-center gap-2"><input type="radio" name="status" value="armando" defaultChecked={compra.status === "armando"} className="accent-cuero" /> Armando</label>
+                <label className="flex items-center gap-2"><input type="radio" name="status" value="comprado" defaultChecked={compra.status === "comprado"} className="accent-cuero" /> Pedido hecho (esperando que llegue)</label>
+              </div>
+            )}
             <div>
               <label htmlFor="c-note" className="text-xs text-carbon-500">Notas</label>
               <textarea id="c-note" name="note" rows={2} defaultValue={compra.note} placeholder="Ej.: pagado por transferencia, llega el viernes…" className={field} />
@@ -146,41 +178,12 @@ export default async function CompraPage({ params }: PageProps<"/admin/mis-compr
   );
 }
 
-function ItemFields({ idPrefix, known, item }: { idPrefix: string; known: { name: string; phone: string }[]; item?: CompraItem }) {
-  return (
-    <>
-      <div className="grid gap-2 sm:grid-cols-[2fr_0.6fr]">
-        <div>
-          <label htmlFor={`${idPrefix}-prod`} className="text-xs text-carbon-500">¿Qué compramos? *</label>
-          <input id={`${idPrefix}-prod`} name="product_name" required maxLength={160} defaultValue={item?.product_name} placeholder="Ej.: Mate galleta negro" className={field} />
-        </div>
-        <div>
-          <label htmlFor={`${idPrefix}-qty`} className="text-xs text-carbon-500">Cantidad *</label>
-          <input id={`${idPrefix}-qty`} name="qty" required type="number" min={1} step={1} defaultValue={item?.qty ?? 1} className={field} />
-        </div>
-      </div>
-      <div className="grid gap-2 sm:grid-cols-2">
-        <CompraSupplierFields idPrefix={idPrefix} known={known} name={item?.supplier_name} phone={item?.supplier_phone} />
-      </div>
-      <PriceCalc
-        idPrefix={idPrefix}
-        cost={item?.unit_cost}
-        price={item?.sale_price}
-        margin={item && item.sale_price !== null && item.unit_cost > 0 ? Math.round(((item.sale_price - item.unit_cost) / item.unit_cost) * 1000) / 10 : null}
-        priceRequired={false}
-        unitLabel=" c/u"
-        compact
-      />
-    </>
-  );
-}
-
 function ItemRow({ item: i }: { item: CompraItem }) {
   const subtotal = i.qty * i.unit_cost;
   const gain = i.sale_price !== null ? i.qty * (i.sale_price - i.unit_cost) : null;
   return (
     <div className="grid gap-1 text-sm sm:grid-cols-[2fr_1fr_1fr_1fr] sm:items-baseline">
-      <p className="font-medium">{i.qty} × {i.product_name}</p>
+      <p className="font-medium">{i.qty} × {i.product_name}{!i.variant_id && <span className="ml-1 rounded bg-punzo/10 px-1 text-[10px] font-bold uppercase text-punzo">Sin conectar</span>}</p>
       <p className="tabular-nums text-carbon-700"><span className="text-xs text-carbon-500">Costo c/u </span>{formatPrice(i.unit_cost)}</p>
       <p className="tabular-nums"><span className="text-xs text-carbon-500">Subtotal </span><strong>{formatPrice(subtotal)}</strong></p>
       <p className="tabular-nums">

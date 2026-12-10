@@ -18,7 +18,9 @@ const pct = (gain: number, cost: number) => (cost > 0 ? `${String(Math.round((ga
 export default async function CompararPage() {
   await requireAdmin();
   const repo = await getAdminRepo();
-  const offers = (await repo.listOffers()).filter((o) => o.variant_id && o.product_id);
+  const [allOffers, categories] = await Promise.all([repo.listOffers(), repo.listCategories()]);
+  const offers = allOffers.filter((o) => o.variant_id && o.product_id);
+  const catName = new Map(categories.map((c) => [c.id, c.name]));
 
   // Agrupar por producto + talle.
   const groups = new Map<string, OfferWithContext[]>();
@@ -27,6 +29,13 @@ export default async function CompararPage() {
     groups.set(key, [...(groups.get(key) ?? []), o]);
   }
   const list = [...groups.values()].sort((a, b) => (a[0].product_name ?? "").localeCompare(b[0].product_name ?? "", "es"));
+  // Agrupado por categoría.
+  const byCategory = new Map<string, OfferWithContext[][]>();
+  for (const rows of list) {
+    const key = (rows[0].category_id && catName.get(rows[0].category_id)) || "Sin categoría";
+    byCategory.set(key, [...(byCategory.get(key) ?? []), rows]);
+  }
+  const cats = [...byCategory.entries()].sort(([a], [b]) => (a === "Sin categoría" ? 1 : b === "Sin categoría" ? -1 : a.localeCompare(b, "es")));
 
   return (
     <>
@@ -40,8 +49,12 @@ export default async function CompararPage() {
           Todavía no cargaste proveedores. Entrá a un producto y, en <strong>¿A quién se lo compramos?</strong>, agregá cada proveedor con su precio y calidad.
         </p>
       ) : (
-        <div className="space-y-5">
-          {list.map((rows) => {
+        <div className="space-y-10">
+          {cats.map(([category, catRows]) => (
+          <div key={category}>
+          <h2 className="mb-3 border-b border-carbon/10 pb-1 font-display text-2xl font-semibold">{category}</h2>
+          <div className="space-y-5">
+          {catRows.map((rows) => {
             const first = rows[0];
             const price = first.variant_price ?? 0;
             const sorted = [...rows].sort((a, b) => Number(b.active) - Number(a.active) || a.cost - b.cost);
@@ -113,6 +126,9 @@ export default async function CompararPage() {
               </section>
             );
           })}
+          </div>
+          </div>
+          ))}
         </div>
       )}
     </>

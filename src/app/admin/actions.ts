@@ -743,19 +743,43 @@ export async function dispatchOrderAction(id: string, _prev: ActionState, fd: Fo
 
 // ---------- compras simples (carrito de compra) ----------
 
-function parseCompraItem(fd: FormData): CompraItemInput {
-  const product_name = str(fd, "product_name").trim().slice(0, 160);
-  if (!product_name) invalid("Poné qué vas a comprar.");
+/** Arma el ítem de compra: producto nuestro (existente o nuevo) + proveedor + cantidad + costo. */
+async function buildCompraItem(fd: FormData): Promise<{ input: CompraItemInput; supplierId: string | null }> {
+  const repo = await getAdminRepo();
   const qty = Number(str(fd, "qty"));
   if (!Number.isInteger(qty) || qty < 1 || qty > 100000) invalid("Cantidad inválida.");
   const unit_cost = parsePriceToCents(str(fd, "cost"));
   if (unit_cost === null) invalid("Costo inválido. Ejemplo: 12000 o 12.000,50");
-  const saleRaw = str(fd, "price").trim();
-  const sale_price = saleRaw ? parsePriceToCents(saleRaw) : null;
-  if (saleRaw && sale_price === null) invalid("Precio de venta inválido.");
+
+  let variantId = str(fd, "variant_id");
+  let productName = "";
+  let salePrice: number | null = null;
+  if (str(fd, "link_mode") === "nuevo") {
+    const p = await createQuickProduct(fd, unit_cost);
+    variantId = p.variantId;
+    productName = p.name;
+    salePrice = p.price;
+  } else {
+    if (!variantId) invalid("Elegí qué producto es, o creá uno nuevo.");
+    const products = await repo.listProducts();
+    const prod = products.find((x) => x.variants.some((v) => v.id === variantId));
+    const v = prod?.variants.find((x) => x.id === variantId);
+    if (!prod || !v) invalid("Ese producto ya no existe.");
+    productName = prod.variants.length > 1 ? `${prod.name} · ${v.name}` : prod.name;
+    salePrice = v.price;
+  }
+
+  const supplierName = str(fd, "supplier_name").trim().slice(0, 120);
   const phone = str(fd, "supplier_phone").trim().slice(0, 40);
   if (phone && !/^[\d\s()+-]*$/.test(phone)) invalid("Teléfono: solo números, espacios y + ( ) -.");
-  return { product_name, supplier_name: str(fd, "supplier_name").trim().slice(0, 120), supplier_phone: phone, qty, unit_cost, sale_price };
+  const supplierId = supplierName ? await supplierByName(supplierName, phone) : null;
+  let finalPhone = phone;
+  if (supplierId && !finalPhone) finalPhone = (await repo.listSuppliers()).find((x) => x.id === supplierId)?.whatsapp ?? "";
+
+  return {
+    input: { variant_id: variantId, product_name: productName.slice(0, 160), supplier_name: supplierName, supplier_phone: finalPhone, qty, unit_cost, sale_price: salePrice },
+    supplierId,
+  };
 }
 
 export async function createCompraAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
@@ -773,8 +797,21 @@ export async function updateCompraAction(id: string, _prev: ActionState, fd: For
   return run(async () => {
     const name = str(fd, "name").trim().slice(0, 120);
     if (!name) invalid("El pedido necesita un nombre.");
-    const status = str(fd, "status") === "comprado" ? "comprado" : "armando";
-    await (await getAdminRepo()).updateCompra(id, { name, status, note: str(fd, "note").trim().slice(0, 2000) });
+    const repo = await getAdminRepo();
+    const current = await repo.getCompra(id);
+    if (!current) invalid("Pedido de compra inexistente.");
+    const note = str(fd, "note").trim().slice(0, 2000);
+    // Un pedido que ya llegó queda "recibido" (no se puede deshacer la suma al stock).
+    const status = current.status === "recibido" ? "recibido" : str(fd, "status") === "comprado" ? "comprado" : "armando";
+    await repo.updateCompra(id, { name, status, note });
+  });
+}
+
+/** Llegó el pedido: suma todo al stock (una sola vez) y actualiza costos. */
+export async function receiveCompraAction(id: string): Promise<ActionState> {
+  return run(async () => {
+    const units = await (await getAdminRepo()).receiveCompra(id);
+    return `Listo: se sumaron ${units} unidades al stock.`;
   });
 }
 
@@ -799,14 +836,25 @@ export async function duplicateCompraAction(id: string, _prev: ActionState, fd: 
 
 export async function addCompraItemAction(compraId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
   return run(async () => {
-    await (await getAdminRepo()).addCompraItem(compraId, parseCompraItem(fd));
+    const repo = await getAdminRepo();
+    const compra = await repo.getCompra(compraId);
+    if (!compra) invalid("Pedido de compra inexistente.");
+    if (compra.status === "recibido") invalid("Este pedido ya llegó; armá uno nuevo.");
+    const { input, supplierId } = await buildCompraItem(fd);
+    await repo.addCompraItem(compraId, input);
+    if (supplierId && input.variant_id) await upsertOffer(supplierId, input.variant_id, input.unit_cost);
     return "Agregado.";
   });
 }
 
-export async function updateCompraItemAction(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+export async function updateCompraItemAction(id: string, compraId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
   return run(async () => {
-    await (await getAdminRepo()).updateCompraItem(id, parseCompraItem(fd));
+    const repo = await getAdminRepo();
+    const compra = await repo.getCompra(compraId);
+    if (compra?.status === "recibido") invalid("Este pedido ya llegó y se sumó al stock; no se puede editar.");
+    const { input, supplierId } = await buildCompraItem(fd);
+    await repo.updateCompraItem(id, input);
+    if (supplierId && input.variant_id) await upsertOffer(supplierId, input.variant_id, input.unit_cost);
   });
 }
 
@@ -904,7 +952,10 @@ export async function addOfferToCompraAction(offerId: string, _prev: ActionState
     const offer = await findOffer(offerId);
     const supplier = (await repo.listSuppliers()).find((s) => s.id === offer.supplier_id);
     const name = offer.product_name ? `${offer.product_name}${offer.variant_name && offer.variant_name !== "Único" ? ` (${offer.variant_name})` : ""}` : offer.description;
+    const compra = await repo.getCompra(compraId);
+    if (!compra || compra.status === "recibido") invalid("Ese pedido de compra ya llegó; elegí otro.");
     await repo.addCompraItem(compraId, {
+      variant_id: offer.variant_id,
       product_name: name.slice(0, 160),
       supplier_name: offer.supplier_name,
       supplier_phone: supplier?.whatsapp ?? "",
@@ -914,6 +965,59 @@ export async function addOfferToCompraAction(offerId: string, _prev: ActionState
     });
     return "Sumado al pedido de compra.";
   });
+}
+
+
+/**
+ * Crea un producto nuestro desde Compras o Proveedores (nombre, categoría o
+ * categoría nueva, precio de venta). Queda oculto hasta que le suban foto.
+ */
+async function createQuickProduct(fd: FormData, cost: number | null) {
+  const repo = await getAdminRepo();
+  const name = str(fd, "our_name").trim();
+  if (name.length < 2) invalid("Poné el nombre con el que lo vendemos (ej.: Mate criollo).");
+  const price = parsePriceToCents(str(fd, "our_price"));
+  if (price === null) invalid("Poné el precio de venta. Ejemplo: 25000");
+
+  let categoryId = str(fd, "category_id");
+  if (categoryId === "__nueva") {
+    const newCat = str(fd, "new_category").trim();
+    if (newCat.length < 2) invalid("Escribí el nombre de la categoría nueva.");
+    const existing = (await repo.listCategories()).find((c) => c.name.trim().toLowerCase() === newCat.toLowerCase());
+    if (existing) categoryId = existing.id;
+    else {
+      const cat = categorySchema.safeParse({ name: newCat, slug: "", description: "", sort_order: 0, active: true });
+      if (!cat.success) invalid(zodMessage(cat.error));
+      categoryId = (await repo.createCategory(cat.data)).id;
+    }
+  }
+
+  const product = productSchema.safeParse({ name, slug: "", description: "", category_id: categoryId, active: false, featured: false });
+  if (!product.success) invalid(zodMessage(product.error));
+  const variant = variantSchema.safeParse({
+    name: "Único", sku: "", price, compare_at_price: null, stock: 0, active: true,
+    weight_g: null, length_cm: null, width_cm: null, height_cm: null,
+  });
+  if (!variant.success) invalid(zodMessage(variant.error));
+  const p = await repo.createProduct(product.data);
+  const variantId = await repo.createVariant(p.id, variant.data);
+  if (cost !== null) {
+    await repo.setVariantCost(variantId, { cost, margin_pct: cost > 0 ? Math.round(((price - cost) / cost) * 10000) / 100 : null });
+  }
+  return { productId: p.id, variantId, name: p.name, price };
+}
+
+/** Guarda/actualiza "este proveedor nos vende este producto a $X" (para Comparar precios). */
+async function upsertOffer(supplierId: string, variantId: string, cost: number, theirName = "") {
+  const repo = await getAdminRepo();
+  const existing = (await repo.listOffers()).find((o) => o.supplier_id === supplierId && o.variant_id === variantId);
+  const base = existing
+    ? { ...existing, cost, active: true }
+    : { supplier_id: supplierId, variant_id: variantId, supplier_sku: "", description: theirName, cost, min_qty: null, quality: null, lead_time_days: null, notes: "", finish: "", material: "", active: true };
+  const parsed = offerSchema.safeParse(base);
+  if (!parsed.success) return;
+  if (existing) await repo.updateOffer(existing.id, parsed.data);
+  else await repo.createOffer(parsed.data);
 }
 
 /**
@@ -932,37 +1036,9 @@ export async function addSupplierProductAction(supplierId: string, _prev: Action
     let created: { id: string; name: string } | null = null;
 
     if (str(fd, "link_mode") === "nuevo") {
-      const name = str(fd, "our_name").trim();
-      if (name.length < 2) invalid("Poné el nombre con el que lo vendemos (ej.: Mate criollo).");
-      const price = parsePriceToCents(str(fd, "our_price"));
-      if (price === null) invalid("Poné el precio de venta. Ejemplo: 25000");
-
-      // Categoría: una existente o una nueva escrita en el momento.
-      let categoryId = str(fd, "category_id");
-      const newCat = str(fd, "new_category").trim();
-      if (categoryId === "__nueva") {
-        if (newCat.length < 2) invalid("Escribí el nombre de la categoría nueva.");
-        const existing = (await repo.listCategories()).find((c) => c.name.trim().toLowerCase() === newCat.toLowerCase());
-        if (existing) categoryId = existing.id;
-        else {
-          const cat = categorySchema.safeParse({ name: newCat, slug: "", description: "", sort_order: 0, active: true });
-          if (!cat.success) invalid(zodMessage(cat.error));
-          categoryId = (await repo.createCategory(cat.data)).id;
-        }
-      }
-
-      const product = productSchema.safeParse({ name, slug: "", description: "", category_id: categoryId, active: false, featured: false });
-      if (!product.success) invalid(zodMessage(product.error));
-      const variant = variantSchema.safeParse({
-        name: "Único", sku: "", price, compare_at_price: null, stock: 0, active: true,
-        weight_g: null, length_cm: null, width_cm: null, height_cm: null,
-      });
-      if (!variant.success) invalid(zodMessage(variant.error));
-      const p = await repo.createProduct(product.data);
-      variantId = await repo.createVariant(p.id, variant.data);
-      // El costo del producto nuevo es el de este proveedor; el % sale del precio fijo.
-      await repo.setVariantCost(variantId, { cost, margin_pct: cost > 0 ? Math.round(((price - cost) / cost) * 10000) / 100 : null });
-      created = { id: p.id, name: p.name };
+      const p = await createQuickProduct(fd, cost);
+      variantId = p.variantId;
+      created = { id: p.productId, name: p.name };
     } else if (!variantId) {
       invalid("Elegí qué producto nuestro es, o creá uno nuevo.");
     }

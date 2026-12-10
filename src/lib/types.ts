@@ -462,7 +462,7 @@ export type MarkPaidResult = "ok" | "ya_pagado" | "cancelado" | "monto" | "no_en
 
 // ---------- Compras simples (carrito de compra; solo panel) ----------
 
-export const COMPRA_STATUSES = ["armando", "comprado"] as const;
+export const COMPRA_STATUSES = ["armando", "comprado", "recibido"] as const;
 export type CompraStatus = (typeof COMPRA_STATUSES)[number];
 
 export type Compra = {
@@ -472,11 +472,14 @@ export type Compra = {
   note: string;
   created_at: string;
   updated_at: string;
+  received_at: string | null;
 };
 
 export type CompraItem = {
   id: string;
   compra_id: string;
+  /** Producto nuestro (variante) al que corresponde; null = sin vincular. */
+  variant_id: string | null;
   product_name: string;
   supplier_name: string;
   supplier_phone: string;
@@ -489,7 +492,7 @@ export type CompraItem = {
   created_at: string;
 };
 
-export type CompraItemInput = Pick<CompraItem, "product_name" | "supplier_name" | "supplier_phone" | "qty" | "unit_cost" | "sale_price">;
+export type CompraItemInput = Pick<CompraItem, "variant_id" | "product_name" | "supplier_name" | "supplier_phone" | "qty" | "unit_cost" | "sale_price">;
 
 export type CompraSummary = Compra & { items: number; units: number; total_cost: number; total_sale: number };
 export type CompraDetail = Compra & { items: CompraItem[] };

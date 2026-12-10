@@ -37,8 +37,8 @@ export default async function ComprasPage() {
             <Link key={c.id} href={`/admin/mis-compras/${c.id}`} className="rounded-lg border border-carbon/10 bg-white p-4 transition hover:shadow-md">
               <div className="mb-2 flex items-start justify-between gap-2">
                 <h2 className="font-semibold leading-tight">{c.name}</h2>
-                <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-bold uppercase ${c.status === "comprado" ? "bg-campo/15 text-campo" : "bg-crudo-200 text-carbon-700"}`}>
-                  {c.status === "comprado" ? "Comprado" : "Armando"}
+                <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-bold uppercase ${c.status === "recibido" ? "bg-campo/15 text-campo" : c.status === "comprado" ? "bg-amber-100 text-amber-800" : "bg-crudo-200 text-carbon-700"}`}>
+                  {c.status === "recibido" ? "Llegó" : c.status === "comprado" ? "Esperando" : "Armando"}
                 </span>
               </div>
               <p className="text-xs text-carbon-500">{formatDate(c.created_at)} · {c.items} producto{c.items === 1 ? "" : "s"} · {c.units} unidades</p>

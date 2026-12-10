@@ -738,9 +738,31 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
       write((d) => {
         const now = new Date().toISOString();
         const id = randomUUID();
-        (d.compras ??= []).push({ id, name, status: "armando", note: "", created_at: now, updated_at: now });
+        (d.compras ??= []).push({ id, name, status: "armando", note: "", created_at: now, updated_at: now, received_at: null });
         return id;
       }),
+
+    receiveCompra: async (id) => {
+      const actor = await opts.getActorEmail();
+      return write((d) => {
+        const c = (d.compras ?? []).find((x) => x.id === id);
+        if (!c) throw new StoreError("NOT_FOUND", "Pedido de compra inexistente.");
+        if (c.status === "recibido") throw new StoreError("INVALID_ORDER", "Este pedido ya se recibió y se sumó al stock.");
+        let units = 0;
+        for (const i of (d.compra_items ?? []).filter((x) => x.compra_id === id && x.variant_id)) {
+          applyMovement(d, { variantId: i.variant_id!, qty: i.qty, kind: "compra", refType: "compra", refId: id, key: `compra:${i.id}`, note: `Compra: ${c.name}`.slice(0, 300), actor });
+          units += i.qty;
+          const v = d.variants.find((x) => x.id === i.variant_id);
+          (d.variant_costs ??= {})[i.variant_id!] = {
+            cost: i.unit_cost,
+            margin_pct: v && i.unit_cost > 0 ? Math.min(10000, Math.max(-100, Math.round(((v.price - i.unit_cost) / i.unit_cost) * 10000) / 100)) : null,
+          };
+        }
+        const now = new Date().toISOString();
+        Object.assign(c, { status: "recibido", received_at: now, updated_at: now });
+        return units;
+      });
+    },
 
     updateCompra: (id, input) =>
       write((d) => {
@@ -761,7 +783,7 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
         if (!src) throw new StoreError("NOT_FOUND", "Pedido de compra inexistente.");
         const now = new Date().toISOString();
         const newId = randomUUID();
-        (d.compras ??= []).push({ id: newId, name, status: "armando", note: "", created_at: now, updated_at: now });
+        (d.compras ??= []).push({ id: newId, name, status: "armando", note: "", created_at: now, updated_at: now, received_at: null });
         const items = (d.compra_items ??= []).filter((i) => i.compra_id === id);
         for (const i of items) d.compra_items.push({ ...i, id: randomUUID(), compra_id: newId, created_at: now });
         return newId;
