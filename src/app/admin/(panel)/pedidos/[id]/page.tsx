@@ -11,7 +11,9 @@ import {
 import { dispatchOrderAction, orderNoteAction, orderStatusAction, paymentStatusAction } from "@/app/admin/actions";
 import { ActionForm, SubmitButton } from "@/components/admin/action-form";
 import { PaymentBadge, StatusBadge } from "@/components/admin/order-badges";
-import { field, label } from "@/components/ui/styles";
+import { btn, field, label } from "@/components/ui/styles";
+import { whatsappLink } from "@/lib/format";
+import { nextStep } from "@/lib/order-steps";
 
 export const metadata = { title: "Pedido" };
 
@@ -24,6 +26,9 @@ export default async function PedidoAdminPage({ params }: PageProps<"/admin/pedi
   if (!order) notFound();
   const cancelled = order.status === "cancelado";
   const wa = order.customer_phone.replace(/\D/g, "");
+  const step = nextStep(order);
+  const first = order.customer_name.split(" ")[0];
+  const waMsg = (text: string) => whatsappLink(order.customer_phone, text);
 
   return (
     <>
@@ -34,6 +39,79 @@ export default async function PedidoAdminPage({ params }: PageProps<"/admin/pedi
         <PaymentBadge status={order.payment_status} />
         <span className="ml-auto text-sm text-carbon-500">{formatDateTime(order.created_at)}</span>
       </div>
+
+      <section className="mb-6 rounded-lg border-2 border-cuero/40 bg-white p-5">
+        <p className="text-xs font-bold uppercase tracking-wide text-cuero">Qué falta</p>
+        {step === "pagar-transferencia" && (
+          <>
+            <h2 className="mt-1 text-xl font-semibold">Verificar la transferencia de {formatPrice(order.total)}</h2>
+            <p className="mt-1 text-sm text-carbon-700">Cuando te llegue el comprobante por WhatsApp y veas la plata acreditada en la cuenta, tocá el botón. {order.shipping_method === "correo" && "El envío se carga solo en MiCorreo."}</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <ActionForm action={paymentStatusAction.bind(null, order.id)}>
+                <input type="hidden" name="payment_status" value="pagado" />
+                <input type="hidden" name="confirm_paid" value="on" />
+                <input type="hidden" name="note" value="Transferencia verificada" />
+                <SubmitButton>✓ Me llegó la transferencia</SubmitButton>
+              </ActionForm>
+              {waMsg(`Hola ${first}! Te escribimos de La Faustina por tu pedido ${formatOrderNumber(order.number)}. ¿Nos mandás el comprobante de la transferencia? Gracias!`) && (
+                <a href={waMsg(`Hola ${first}! Te escribimos de La Faustina por tu pedido ${formatOrderNumber(order.number)}. ¿Nos mandás el comprobante de la transferencia? Gracias!`)!} target="_blank" rel="noopener" className={btn.secondary}>Pedirle el comprobante ↗</a>
+              )}
+            </div>
+          </>
+        )}
+        {step === "pagar-mp" && (
+          <>
+            <h2 className="mt-1 text-xl font-semibold">Esperando el pago con Mercado Pago</h2>
+            <p className="mt-1 text-sm text-carbon-700">Se marca como pagado solo cuando Mercado Pago lo aprueba. No hace falta hacer nada.</p>
+          </>
+        )}
+        {step === "armar" && (
+          <>
+            <h2 className="mt-1 text-xl font-semibold">Hay que armarlo</h2>
+            <p className="mt-1 text-sm text-carbon-700">Está pagado. Imprimí la hoja de armado y armalo en el puesto de armado.</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Link href="/admin/deposito/armar" className={btn.primary}>Ir a armar</Link>
+              <Link href={`/admin/deposito/etiquetas?ids=${order.id}`} className={btn.secondary}>{order.label_printed_at ? "Reimprimir hoja" : "Imprimir hoja de armado"}</Link>
+            </div>
+          </>
+        )}
+        {step === "despachar" && (
+          <>
+            <h2 className="mt-1 text-xl font-semibold">{order.shipping_method === "retiro" ? "Listo para que lo retiren" : "Listo para despachar"}</h2>
+            <ActionForm action={dispatchOrderAction.bind(null, order.id)} className="mt-3 flex flex-wrap items-end gap-2">
+              {order.shipping_method !== "retiro" ? (
+                <>
+                  <input name="carrier" placeholder="Transporte" defaultValue={order.shipping_method === "correo" ? "Correo Argentino" : ""} className={`${field} max-w-52`} aria-label="Transporte" />
+                  <input name="tracking" required placeholder="Número de seguimiento" className={`${field} max-w-60`} aria-label="Número de seguimiento" />
+                  <SubmitButton>Marcar despachado</SubmitButton>
+                </>
+              ) : (
+                <>
+                  <input type="hidden" name="carrier" value="retiro" />
+                  <input type="hidden" name="tracking" value="" />
+                  <SubmitButton>Avisar que está listo para retirar</SubmitButton>
+                </>
+              )}
+            </ActionForm>
+          </>
+        )}
+        {step === "entregar" && (
+          <>
+            <h2 className="mt-1 text-xl font-semibold">En camino{order.tracking_number ? ` · ${order.tracking_number}` : ""}</h2>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {waMsg(`Hola ${first}! Tu pedido ${formatOrderNumber(order.number)} de La Faustina ya salió${order.tracking_number ? `. Seguimiento: ${order.tracking_number}` : ""}. Cualquier cosa nos escribís!`) && (
+                <a href={waMsg(`Hola ${first}! Tu pedido ${formatOrderNumber(order.number)} de La Faustina ya salió${order.tracking_number ? `. Seguimiento: ${order.tracking_number}` : ""}. Cualquier cosa nos escribís!`)!} target="_blank" rel="noopener" className={btn.secondary}>Avisarle por WhatsApp ↗</a>
+              )}
+              <ActionForm action={orderStatusAction.bind(null, order.id)}>
+                <input type="hidden" name="status" value="entregado" />
+                <SubmitButton>✓ Ya lo recibió</SubmitButton>
+              </ActionForm>
+            </div>
+          </>
+        )}
+        {step === "listo" && <h2 className="mt-1 text-xl font-semibold text-campo">✓ Entregado. Nada pendiente.</h2>}
+        {step === "cancelado" && <h2 className="mt-1 text-xl font-semibold text-carbon-500">Cancelado. El stock ya se devolvió.</h2>}
+      </section>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <div className="space-y-6">
@@ -117,8 +195,26 @@ export default async function PedidoAdminPage({ params }: PageProps<"/admin/pedi
         </div>
 
         <aside className="space-y-6">
+
+
           <section className="rounded-lg border border-carbon/10 bg-white p-5">
-            <h2 className="mb-3 font-display font-semibold text-xl">Pago</h2>
+            <h2 className="mb-3 text-xl font-semibold">Depósito</h2>
+            <ul className="mb-4 space-y-1 text-sm">
+              <li>Etiqueta: {order.label_printed_at ? `impresa ${formatDateTime(order.label_printed_at)}` : "sin imprimir"}</li>
+              <li>Armado: {order.packed_at ? `${formatDateTime(order.packed_at)}${order.packed_by_email ? ` · ${order.packed_by_email}` : ""}` : "pendiente"}</li>
+              {order.dispatched_at && <li>Despacho: {formatDateTime(order.dispatched_at)}{order.carrier ? ` · ${order.carrier}` : ""}{order.tracking_number ? ` · ${order.tracking_number}` : ""}</li>}
+            </ul>
+            <Link href={`/admin/deposito/etiquetas?ids=${order.id}`} className="text-sm text-cuero hover:underline">{order.label_printed_at ? "Reimprimir etiqueta" : "Imprimir etiqueta"}</Link>
+            {!order.packed_at && order.payment_status === "pagado" && order.status !== "cancelado" && (
+              <p className="mt-3 text-xs text-carbon-500">Para despachar, primero armalo en el <Link href="/admin/deposito/armar" className="text-cuero underline">puesto de armado</Link>.</p>
+            )}
+          </section>
+
+          <details className="rounded-lg border border-carbon/10 bg-white p-5">
+            <summary className="cursor-pointer font-semibold">Cambiar pago o estado a mano</summary>
+            <div className="mt-4 space-y-4">
+          <div>
+            <h3 className="mb-2 font-semibold">Pago</h3>
             <p className="mb-3 text-sm text-carbon-500">
               Medio: {PAYMENT_LABEL[order.payment_method]}
               {order.mp_payment_id && <> · operación {order.mp_payment_id}</>}
@@ -135,40 +231,9 @@ export default async function PedidoAdminPage({ params }: PageProps<"/admin/pedi
               <input name="note" placeholder="Nota (opcional, ej.: n° de operación)" className={field} />
               <SubmitButton className="w-full">Actualizar pago</SubmitButton>
             </ActionForm>
-          </section>
-
-          <section className="rounded-lg border border-carbon/10 bg-white p-5">
-            <h2 className="mb-3 text-xl font-semibold">Depósito</h2>
-            <ul className="mb-4 space-y-1 text-sm">
-              <li>Etiqueta: {order.label_printed_at ? `impresa ${formatDateTime(order.label_printed_at)}` : "sin imprimir"}</li>
-              <li>Armado: {order.packed_at ? `${formatDateTime(order.packed_at)}${order.packed_by_email ? ` · ${order.packed_by_email}` : ""}` : "pendiente"}</li>
-              {order.dispatched_at && <li>Despacho: {formatDateTime(order.dispatched_at)}{order.carrier ? ` · ${order.carrier}` : ""}{order.tracking_number ? ` · ${order.tracking_number}` : ""}</li>}
-            </ul>
-            <Link href={`/admin/deposito/etiquetas?ids=${order.id}`} className="text-sm text-cuero hover:underline">{order.label_printed_at ? "Reimprimir etiqueta" : "Imprimir etiqueta"}</Link>
-            {order.packed_at && !["enviado", "entregado", "cancelado"].includes(order.status) && (
-              <ActionForm action={dispatchOrderAction.bind(null, order.id)} className="mt-4 space-y-2 border-t border-carbon/10 pt-4">
-                {order.shipping_method !== "retiro" ? (
-                  <>
-                    <input name="carrier" placeholder="Transporte (ej. Correo Argentino)" defaultValue={order.shipping_method === "correo" ? "Correo Argentino" : ""} className={field} aria-label="Transporte" />
-                    <input name="tracking" required placeholder="Número de seguimiento" className={field} aria-label="Número de seguimiento" />
-                    <SubmitButton className="w-full">Marcar despachado</SubmitButton>
-                  </>
-                ) : (
-                  <>
-                    <input type="hidden" name="carrier" value="retiro" />
-                    <input type="hidden" name="tracking" value="" />
-                    <SubmitButton className="w-full">Listo para retirar</SubmitButton>
-                  </>
-                )}
-              </ActionForm>
-            )}
-            {!order.packed_at && order.payment_status === "pagado" && order.status !== "cancelado" && (
-              <p className="mt-3 text-xs text-carbon-500">Para despachar, primero armalo en el <Link href="/admin/deposito/armar" className="text-cuero underline">puesto de armado</Link>.</p>
-            )}
-          </section>
-
-          <section className="rounded-lg border border-carbon/10 bg-white p-5">
-            <h2 className="mb-3 font-display font-semibold text-xl">Estado del pedido</h2>
+          </div>
+          <div className="border-t border-carbon/10 pt-4">
+            <h3 className="mb-2 font-semibold">Estado</h3>
             {cancelled ? (
               <p className="text-sm text-carbon-500">El pedido está cancelado. El stock reservado ya fue devuelto.</p>
             ) : (
@@ -184,7 +249,9 @@ export default async function PedidoAdminPage({ params }: PageProps<"/admin/pedi
                 <SubmitButton className="w-full">Actualizar estado</SubmitButton>
               </ActionForm>
             )}
-          </section>
+          </div>
+            </div>
+          </details>
 
           <section className="rounded-lg border border-carbon/10 bg-crudo-200/50 p-5 text-sm">
             <p className="mb-1 font-semibold">Enlace del cliente</p>

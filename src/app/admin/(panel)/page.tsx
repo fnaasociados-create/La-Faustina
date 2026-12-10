@@ -11,8 +11,8 @@ export default async function AdminHome() {
   const repo = await getAdminRepo();
   const [stats, settings, queue] = await Promise.all([repo.dashboard(), repo.getSettings(), repo.listFulfillmentQueue()]);
   const cards = [
-    { label: "Pedidos nuevos", value: stats.orders_new, href: "/admin/pedidos?estado=nuevo", alert: stats.orders_new > 0 },
-    { label: "Pagos a verificar", value: stats.orders_payment_pending, href: "/admin/pedidos?pago=pendiente", alert: stats.orders_payment_pending > 0 },
+    { label: "Pedidos nuevos", value: stats.orders_new, href: "/admin/pedidos", alert: stats.orders_new > 0 },
+    { label: "Pagos a verificar", value: stats.orders_payment_pending, href: "/admin/pedidos?vista=pago", alert: stats.orders_payment_pending > 0 },
     { label: "Sin stock", value: stats.variants_out_of_stock, href: "/admin/vitrina", alert: stats.variants_out_of_stock > 0 },
     { label: "Productos publicados", value: stats.products_active, href: "/admin/productos", alert: false },
   ];
