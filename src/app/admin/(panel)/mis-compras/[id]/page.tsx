@@ -8,6 +8,7 @@ import { calcCompra, fechaCorta, hoyAR, mensajePedido, mesActual } from "@/lib/c
 import { PageHeader } from "@/components/admin/page-header";
 import { ActionForm, ConfirmAction, SubmitButton } from "@/components/admin/action-form";
 import { CompraItemFields, type ProductGroup } from "@/components/admin/compra-item-fields";
+import { CompraSupplierFields } from "@/components/admin/compra-supplier-fields";
 import {
   addCompraExtraAction,
   addCompraItemAction,
@@ -20,6 +21,7 @@ import {
   receiveCompraAction,
   skipCompraItemAction,
   updateCompraAction,
+  setCompraSupplierAction,
   updateCompraItemAction,
 } from "@/app/admin/actions";
 import { btn, field } from "@/components/ui/styles";
@@ -35,7 +37,7 @@ export default async function CompraPage({ params }: PageProps<"/admin/mis-compr
   const compra = await repo.getCompra(id);
   if (!compra) notFound();
 
-  const [products, categories] = await Promise.all([repo.listProducts(), repo.listCategories()]);
+  const [products, categories, suppliers] = await Promise.all([repo.listProducts(), repo.listCategories(), repo.listSuppliers()]);
   const costs = await repo.getVariantCosts(products.flatMap((p) => p.variants.map((v) => v.id)));
   // Si el pedido es de un proveedor, sugerimos el último precio que nos cobró ESE proveedor.
   const supplierCost = new Map<string, number>();
@@ -76,6 +78,19 @@ export default async function CompraPage({ params }: PageProps<"/admin/mis-compr
         description={`${compra.supplier_name || "Varios proveedores"}${phone ? ` · ${phone}` : ""} · ${estado}`}
         actions={wa ? <a href={wa} target="_blank" rel="noopener" className={btn.primary}>Mandarle el pedido por WhatsApp ↗</a> : undefined}
       />
+
+      {!compra.supplier_id && !recibido && (
+        <section className="mb-6 rounded-lg border border-cuero/40 bg-crudo-100 p-5">
+          <h2 className="mb-1 font-semibold">¿A quién se lo compran?</h2>
+          <p className="mb-3 text-sm text-carbon-700">Este pedido no tiene proveedor. Elegilo para que, cuando llegue, cada producto guarde el precio de ese proveedor.</p>
+          <ActionForm action={setCompraSupplierAction.bind(null, compra.id)} className="space-y-3">
+            <div className="grid gap-2 sm:grid-cols-2">
+              <CompraSupplierFields idPrefix="cs" known={suppliers.map((x) => ({ name: x.name, phone: x.whatsapp }))} />
+            </div>
+            <SubmitButton variant="secondary">Guardar proveedor</SubmitButton>
+          </ActionForm>
+        </section>
+      )}
 
       {/* Totales */}
       <div className="mb-6 grid gap-3 sm:grid-cols-3 lg:grid-cols-5">

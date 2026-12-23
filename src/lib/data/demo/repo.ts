@@ -880,6 +880,14 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
         Object.assign(c, input, { updated_at: new Date().toISOString() });
       }),
 
+    setCompraSupplier: (id, input) =>
+      write((d) => {
+        const c = (d.compras ?? []).find((x) => x.id === id);
+        if (!c) throw new StoreError("NOT_FOUND", "Pedido de compra inexistente.");
+        if (c.status === "recibido") throw new StoreError("INVALID_ORDER", "Este pedido ya llegó.");
+        Object.assign(c, input, { updated_at: new Date().toISOString() });
+      }),
+
     deleteCompra: (id) =>
       write((d) => {
         d.compras = (d.compras ?? []).filter((x) => x.id !== id);
