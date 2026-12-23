@@ -41,7 +41,7 @@ export function ProductSuppliers({
     <section className="rounded-lg border border-carbon/10 bg-white p-5">
       <h2 className="font-display text-xl font-semibold">¿A quién se lo compramos?</h2>
       <p className="mb-4 mt-1 text-sm text-carbon-500">
-        Cargá el mismo producto de varios proveedores para comparar. En la tienda se ve una sola publicación. Esto es privado.
+        El mismo producto de varios proveedores, cada uno con su precio, calidad y notas. Cuando llega un pedido de compra, el precio de ese proveedor se actualiza solo. En la tienda se ve una sola publicación; esto es privado.
       </p>
 
       {variants.length === 0 && <p className="text-sm text-carbon-500">Primero guardá el precio del producto.</p>}
@@ -75,7 +75,7 @@ export function ProductSuppliers({
                           </p>
                           {o.description && <p className="text-xs text-carbon-700">Él lo llama: <strong>{o.description}</strong></p>}
                           <p className="text-xs text-carbon-500">
-                            {phone || "Sin teléfono"} · {o.active ? "Tiene stock" : "Sin stock"} · actualizado {formatDate(o.price_updated_at)}
+                            {phone || "Sin teléfono"} · {o.active ? "Tiene stock" : "Sin stock"} · {o.last_bought_at ? `le compramos el ${formatDate(o.last_bought_at)}` : `precio del ${formatDate(o.price_updated_at)}`}
                           </p>
                         </div>
                         <div className="text-right">
@@ -86,7 +86,7 @@ export function ProductSuppliers({
                         </div>
                       </div>
                       <p className="mt-1 text-sm text-cuero">{stars(o.quality)}</p>
-                      {o.notes && <p className="mt-1 whitespace-pre-line text-sm text-carbon-700">{o.notes}</p>}
+                      {o.notes && <p className="mt-1 whitespace-pre-line rounded bg-crudo-100 px-2 py-1 text-sm text-carbon-700"><span className="text-xs font-semibold text-carbon-500">Notas internas: </span>{o.notes}</p>}
 
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         {current !== o.cost && <ConfirmAction action={useOfferCostAction.bind(null, o.id)} label="Usar este costo" confirmLabel="¿Usar este costo?" className={btn.small} />}
@@ -176,7 +176,7 @@ export function OfferInputs({ idPrefix, offer }: { idPrefix: string; offer?: Pic
         </label>
       </div>
       <div>
-        <label htmlFor={`${idPrefix}-notes`} className="text-xs text-carbon-500">Notas (calidad, terminación, demora, lo que quieran recordar)</label>
+        <label htmlFor={`${idPrefix}-notes`} className="text-xs text-carbon-500">Notas internas: calidad, terminación, demora, si conviene o no (no se ven en la tienda)</label>
         <textarea id={`${idPrefix}-notes`} name="notes" rows={2} maxLength={1000} defaultValue={offer?.notes} className={field} />
       </div>
     </>

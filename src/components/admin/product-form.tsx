@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Category, Product, Variant } from "@/lib/types";
 import type { ActionState } from "@/app/admin/actions";
 import { ActionForm, SubmitButton } from "./action-form";
@@ -21,6 +22,7 @@ export function ProductForm({
   cost,
   withPrice = true,
   isCombo = false,
+  extra,
   submitText,
 }: {
   action: (prev: ActionState, fd: FormData) => Promise<ActionState>;
@@ -33,6 +35,8 @@ export function ProductForm({
   withPrice?: boolean;
   /** Si es un combo, el stock se calcula con sus piezas y no se edita acá. */
   isCombo?: boolean;
+  /** Campos extra antes del botón (ej.: el proveedor al crear un producto). */
+  extra?: ReactNode;
   submitText: string;
 }) {
   return (
@@ -117,6 +121,8 @@ export function ProductForm({
           {withPrice && <input type="hidden" name="sku" defaultValue={variant?.sku ?? ""} />}
         </div>
       </details>
+
+      {extra}
 
       <SubmitButton>{submitText}</SubmitButton>
     </ActionForm>

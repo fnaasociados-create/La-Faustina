@@ -37,11 +37,17 @@ export default async function CompraPage({ params }: PageProps<"/admin/mis-compr
 
   const [products, categories] = await Promise.all([repo.listProducts(), repo.listCategories()]);
   const costs = await repo.getVariantCosts(products.flatMap((p) => p.variants.map((v) => v.id)));
+  // Si el pedido es de un proveedor, sugerimos el último precio que nos cobró ESE proveedor.
+  const supplierCost = new Map<string, number>();
+  if (compra.supplier_id) {
+    const offers = (await repo.listOffers()).filter((o) => o.supplier_id === compra.supplier_id && o.variant_id);
+    for (const o of offers.sort((a, b) => Number(a.active) - Number(b.active))) supplierCost.set(o.variant_id!, o.cost);
+  }
   const byCat = new Map<string, ProductGroup["options"]>();
   for (const p of products) {
     const key = p.category_name ?? "Sin categoría";
     for (const v of p.variants) {
-      byCat.set(key, [...(byCat.get(key) ?? []), { id: v.id, label: p.variants.length > 1 ? `${p.name} · ${v.name}` : p.name, price: v.price, cost: costs[v.id]?.cost ?? null }]);
+      byCat.set(key, [...(byCat.get(key) ?? []), { id: v.id, label: p.variants.length > 1 ? `${p.name} · ${v.name}` : p.name, price: v.price, cost: supplierCost.get(v.id) ?? costs[v.id]?.cost ?? null, costFrom: supplierCost.has(v.id) ? compra.supplier_name : undefined }]);
     }
   }
   const groups: ProductGroup[] = [...byCat.entries()].sort(([a], [b]) => a.localeCompare(b, "es")).map(([category, options]) => ({ category, options }));
