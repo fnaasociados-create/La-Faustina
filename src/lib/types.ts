@@ -324,6 +324,8 @@ export type SupplierOffer = {
   finish: string;
   material: string;
   active: boolean;
+  /** Día de la última compra a este proveedor (se completa al recibir un pedido). */
+  last_bought_at?: string | null;
   created_at: string;
 };
 

@@ -47,6 +47,28 @@ export default async function EditarProductoPage({ params, searchParams }: PageP
     : [[], []];
   const isCombo = comboItems.length > 0;
 
+  const fotos = (
+    <section className="rounded-lg border border-carbon/10 bg-white p-5">
+      <h2 className="mb-4 font-display font-semibold text-xl">Fotos</h2>
+      {product.images.length > 0 ? (
+        <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {product.images.map((img, i) => (
+            <figure key={img.id} className="space-y-2">
+              <div className="relative aspect-square overflow-hidden rounded-md border border-carbon/10 bg-crudo-200">
+                <Image src={img.url} alt={img.alt || product.name} fill sizes="200px" unoptimized className="object-cover" />
+                {i === 0 && <span className="absolute left-1 top-1 rounded bg-cuero px-1.5 py-0.5 text-[10px] font-bold uppercase text-crudo">Principal</span>}
+              </div>
+              <ConfirmAction action={deleteImageAction.bind(null, img.id)} label="Quitar" className={btn.small} />
+            </figure>
+          ))}
+        </div>
+      ) : (
+        <p className="mb-4 text-sm text-carbon-500">Todavía no tiene fotos. La primera que subas es la principal.</p>
+      )}
+      <ImageUploader action={uploadImageAction.bind(null, product.id)} />
+    </section>
+  );
+
   return (
     <>
       <Link href="/admin/productos" className="text-sm text-cuero hover:underline">← Productos</Link>
@@ -61,10 +83,11 @@ export default async function EditarProductoPage({ params, searchParams }: PageP
         }
       />
       {sp.creado && (
-        <p className="mb-4 rounded-md bg-campo/10 px-3 py-2 text-sm text-campo">✓ Producto creado. Si querés, subile fotos abajo.</p>
+        <p className="mb-4 rounded-md bg-campo/10 px-3 py-2 text-sm text-campo">✓ Producto creado. Sumale las fotos acá abajo (podés sacarlas con el celular).</p>
       )}
 
       <div className="space-y-6">
+        {sp.creado && fotos}
         <section className="rounded-lg border border-carbon/10 bg-white p-5">
           <h2 className="mb-4 font-display font-semibold text-xl">Producto</h2>
           <ProductForm
@@ -79,25 +102,9 @@ export default async function EditarProductoPage({ params, searchParams }: PageP
           />
         </section>
 
-        <section className="rounded-lg border border-carbon/10 bg-white p-5">
-          <h2 className="mb-4 font-display font-semibold text-xl">Fotos</h2>
-          {product.images.length > 0 ? (
-            <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {product.images.map((img, i) => (
-                <figure key={img.id} className="space-y-2">
-                  <div className="relative aspect-square overflow-hidden rounded-md border border-carbon/10 bg-crudo-200">
-                    <Image src={img.url} alt={img.alt || product.name} fill sizes="200px" unoptimized className="object-cover" />
-                    {i === 0 && <span className="absolute left-1 top-1 rounded bg-cuero px-1.5 py-0.5 text-[10px] font-bold uppercase text-crudo">Principal</span>}
-                  </div>
-                  <ConfirmAction action={deleteImageAction.bind(null, img.id)} label="Quitar" className={btn.small} />
-                </figure>
-              ))}
-            </div>
-          ) : (
-            <p className="mb-4 text-sm text-carbon-500">Todavía no tiene fotos. La primera que subas es la principal.</p>
-          )}
-          <ImageUploader action={uploadImageAction.bind(null, product.id)} />
-        </section>
+        {!sp.creado && fotos}
+
+        <ProductSuppliers variants={product.variants} offers={offers} suppliers={suppliers} costs={costs} compras={compras} />
 
         {single && <ComboPieces comboVariantId={single.id} items={comboItems} groups={comboGroups} />}
 
@@ -159,7 +166,6 @@ export default async function EditarProductoPage({ params, searchParams }: PageP
           </details>
         )}
 
-        <ProductSuppliers variants={product.variants} offers={offers} suppliers={suppliers} costs={costs} compras={compras} />
 
         <section className="rounded-lg border border-punzo/30 bg-white p-5">
           <h2 className="font-display font-semibold text-xl">Eliminar producto</h2>

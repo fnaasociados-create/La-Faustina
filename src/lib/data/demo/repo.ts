@@ -842,6 +842,30 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
             cost: l.finalUnit,
             margin_pct: v && l.finalUnit > 0 ? Math.min(10000, Math.max(-100, Math.round(((v.price - l.finalUnit) / l.finalUnit) * 10000) / 100)) : null,
           };
+          // Igual que en la base: el precio de ese proveedor queda en su opción del producto.
+          if (c.supplier_id) {
+            const today = diaAR(new Date());
+            const offer = d.supplier_offers
+              .filter((o) => o.supplier_id === c.supplier_id && o.variant_id === i.variant_id)
+              .sort((a, b) => Number(b.active) - Number(a.active) || b.created_at.localeCompare(a.created_at))[0];
+            if (offer) {
+              if (offer.cost !== i.unit_cost) {
+                offer.cost = i.unit_cost;
+                offer.price_updated_at = today;
+                recordCost(d, offer.id, offer.cost, actor);
+              }
+              Object.assign(offer, { active: true, last_bought_at: today });
+            } else {
+              const o: SupplierOffer = {
+                id: randomUUID(), supplier_id: c.supplier_id, variant_id: i.variant_id, supplier_sku: null,
+                description: i.product_name.slice(0, 300), cost: i.unit_cost, min_qty: null, quality: null,
+                lead_time_days: null, price_updated_at: today, notes: "", finish: "", material: "", active: true,
+                last_bought_at: today, created_at: nowIso(),
+              };
+              d.supplier_offers.push(o);
+              recordCost(d, o.id, o.cost, actor);
+            }
+          }
         }
         const now = new Date().toISOString();
         Object.assign(c, { status: "recibido", received_at: now, updated_at: now });

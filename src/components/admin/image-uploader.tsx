@@ -54,41 +54,60 @@ export function ImageUploader({ action }: { action: (prev: ActionState, fd: Form
   const [localError, setLocalError] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
-  async function upload(file: File) {
+  /** Sube una o varias fotos, de a una (en el orden elegido). */
+  async function upload(files: File[]) {
     setLocalError(null);
-    const fd = new FormData();
     setBusy(true);
     try {
-      fd.set("image", await compress(file));
+      for (const file of files.slice(0, 10)) {
+        const fd = new FormData();
+        fd.set("image", await compress(file));
+        fd.set("alt", "");
+        startTransition(() => formAction(fd));
+      }
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : "No pude procesar esa imagen.");
-      return;
     } finally {
       setBusy(false);
+      formRef.current?.reset();
     }
-    fd.set("alt", "");
-    startTransition(() => formAction(fd));
-    formRef.current?.reset();
   }
 
   const working = busy || pending;
   return (
     <form ref={formRef} onSubmit={(e) => e.preventDefault()} className="space-y-2">
-      <label className={`${btn.secondary} cursor-pointer ${working ? "pointer-events-none opacity-60" : ""}`}>
-        {busy ? "Preparando foto…" : pending ? "Subiendo…" : "+ Agregar foto"}
-        <input
-          name="image"
-          type="file"
-          accept="image/*,.heic,.heif"
-          className="sr-only"
-          disabled={working}
-          onChange={(e) => {
-            const f = e.currentTarget.files?.[0];
-            if (f) void upload(f);
-          }}
-        />
-      </label>
-      <p className="text-xs text-carbon-500">Elegís la foto y se sube sola. Sirve cualquier foto, también las del celular.</p>
+      <div className="flex flex-wrap gap-2">
+        <label className={`${btn.primary} cursor-pointer ${working ? "pointer-events-none opacity-60" : ""}`}>
+          {busy ? "Preparando…" : pending ? "Subiendo…" : "📷 Sacar foto"}
+          <input
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="sr-only"
+            disabled={working}
+            onChange={(e) => {
+              const fs = Array.from(e.currentTarget.files ?? []);
+              if (fs.length) void upload(fs);
+            }}
+          />
+        </label>
+        <label className={`${btn.secondary} cursor-pointer ${working ? "pointer-events-none opacity-60" : ""}`}>
+          + Elegir fotos
+          <input
+            name="image"
+            type="file"
+            accept="image/*,.heic,.heif"
+            multiple
+            className="sr-only"
+            disabled={working}
+            onChange={(e) => {
+              const fs = Array.from(e.currentTarget.files ?? []);
+              if (fs.length) void upload(fs);
+            }}
+          />
+        </label>
+      </div>
+      <p className="text-xs text-carbon-500">Sacala con la cámara o elegí varias de la galería (hasta 10 por vez). Se suben solas, achicadas para que la tienda cargue rápido.</p>
       {localError ? <p role="alert" className="mt-3 rounded-md bg-punzo/10 px-3 py-2 text-sm text-punzo">{localError}</p> : <Feedback state={state} />}
     </form>
   );

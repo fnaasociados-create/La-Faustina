@@ -62,6 +62,7 @@ beforeAll(async () => {
   await db.exec(readFileSync("supabase/migrations/20261223000000_ventas_locales_gastos.sql", "utf8"));
   await db.exec(readFileSync("supabase/migrations/20261223010000_combos.sql", "utf8"));
   await db.exec(readFileSync("supabase/migrations/20261224000000_clientes.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261224010000_compras_proveedor.sql", "utf8"));
   await db.exec(readFileSync("supabase/seed.sql", "utf8"));
   await db.exec(readFileSync("tests/fixtures/demo-products.sql", "utf8"));
   await db.exec(`update private.server_config set key_hash = encode(sha256(convert_to('${KEY}', 'UTF8')), 'hex')`);
@@ -648,5 +649,46 @@ describe("clientes (SQL)", () => {
     const r = await as("authenticated", ADMIN, () => db.query<{ admin_create_venta_local: { id: string } }>(`select admin_create_venta_local($1::jsonb)`, [payload]));
     const row = (await db.query<{ customer_phone: string }>(`select customer_phone from ventas_locales where id = $1`, [r.rows[0].admin_create_venta_local.id])).rows[0];
     expect(row.customer_phone).toBe("+54 9 2223 15-123456 ");
+  });
+});
+
+describe("compras conectadas con cada proveedor (SQL)", () => {
+  it("al recibir, el precio de ese proveedor queda en su opción del producto (o se crea), con la fecha de compra", async () => {
+    const vs = (await db.query<{ id: string }>(`select id from product_variants order by id limit 2`)).rows;
+    const { sup, offer, compra } = await as("authenticated", ADMIN, async () => {
+      const s = await db.query<{ id: string }>(`insert into suppliers (name) values ('Prov compras') returning id`);
+      const o = await db.query<{ id: string }>(
+        `insert into supplier_offers (supplier_id, variant_id, cost, active, notes) values ($1, $2, 5000, false, 'buena costura') returning id`,
+        [s.rows[0].id, vs[0].id],
+      );
+      const c = await db.query<{ id: string }>(`insert into compras (name, supplier_id, supplier_name) values ('Pedido', $1, 'Prov compras') returning id`, [s.rows[0].id]);
+      await db.query(`insert into compra_items (compra_id, variant_id, product_name, qty, unit_cost, extras) values ($1, $2, 'A', 2, 6000, '[{"label":"Grabado","amount":1000}]')`, [c.rows[0].id, vs[0].id]);
+      await db.query(`insert into compra_items (compra_id, variant_id, product_name, qty, unit_cost) values ($1, $2, 'Mate nuevo', 1, 3000)`, [c.rows[0].id, vs[1].id]);
+      return { sup: s.rows[0].id, offer: o.rows[0].id, compra: c.rows[0].id };
+    });
+    await as("authenticated", ADMIN, () => db.query(`select admin_receive_compra($1)`, [compra]));
+
+    const offers = (await db.query<{ id: string; variant_id: string; cost: number; active: boolean; notes: string; last_bought_at: string | null; description: string }>(
+      `select id, variant_id, cost, active, notes, last_bought_at::text, description from supplier_offers where supplier_id = $1 order by created_at`, [sup])).rows;
+    expect(offers).toHaveLength(2);
+    // La existente: nuevo precio (sin el grabado, que es de este pedido), vuelve a tener stock, notas intactas.
+    expect(offers[0]).toMatchObject({ id: offer, cost: 6000, active: true, notes: "buena costura" });
+    expect(offers[0].last_bought_at).not.toBeNull();
+    // La nueva: se crea con el nombre del ítem.
+    expect(offers[1]).toMatchObject({ variant_id: vs[1].id, cost: 3000, active: true, description: "Mate nuevo" });
+    const hist = await db.query<{ cost: number }>(`select cost from supplier_price_history where offer_id = $1 order by recorded_at, cost`, [offer]);
+    expect(hist.rows.map((h) => h.cost)).toEqual([5000, 6000]);
+  });
+
+  it("un pedido sin proveedor elegido no crea opciones", async () => {
+    const before = Number((await db.query<{ n: string }>(`select count(*) as n from supplier_offers`)).rows[0].n);
+    const v = (await db.query<{ id: string }>(`select id from product_variants order by id limit 1`)).rows[0].id;
+    const c = await as("authenticated", ADMIN, async () => {
+      const c = await db.query<{ id: string }>(`insert into compras (name, supplier_name) values ('Sin prov', 'Alguien') returning id`);
+      await db.query(`insert into compra_items (compra_id, variant_id, product_name, qty, unit_cost) values ($1, $2, 'X', 1, 100)`, [c.rows[0].id, v]);
+      return c.rows[0].id;
+    });
+    await as("authenticated", ADMIN, () => db.query(`select admin_receive_compra($1)`, [c]));
+    expect(Number((await db.query<{ n: string }>(`select count(*) as n from supplier_offers`)).rows[0].n)).toBe(before);
   });
 });

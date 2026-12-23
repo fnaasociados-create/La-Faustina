@@ -136,6 +136,34 @@ function parseCost(fd: FormData): VariantCost | null {
   return { cost, margin_pct: margin === null ? null : Math.round(margin * 100) / 100 };
 }
 
+/**
+ * Proveedor opcional al crear un producto: a quién se lo compramos, cómo lo
+ * llama, calidad y notas internas. Su precio es el costo que cargaron arriba.
+ */
+function parseNewProductSupplier(fd: FormData, cost: VariantCost | null) {
+  const name = str(fd, "supplier_name").trim().slice(0, 120);
+  if (!name) return null;
+  if (name.length < 2) invalid("Poné el nombre del proveedor.");
+  if (!cost) invalid("Para guardar el proveedor, poné cuánto nos cuesta.");
+  const phone = str(fd, "supplier_phone").trim().slice(0, 40);
+  if (phone && !/^[\d\s()+-]*$/.test(phone)) invalid("Teléfono: solo números, espacios y + ( ) -.");
+  const offer = {
+    supplier_sku: "",
+    description: str(fd, "their_name").trim().slice(0, 300),
+    cost: cost.cost,
+    min_qty: null,
+    quality: optInt(fd, "quality"),
+    lead_time_days: null,
+    notes: str(fd, "offer_notes"),
+    finish: "",
+    material: "",
+    active: bool(fd, "offer_active"),
+  };
+  const check = offerSchema.safeParse({ ...offer, supplier_id: "00000000-0000-4000-8000-000000000000", variant_id: "00000000-0000-4000-8000-000000000000" });
+  if (!check.success) invalid(zodMessage(check.error));
+  return { name, phone, offer };
+}
+
 /** Precio, stock y paquete del producto simple (se guardan en su única variante). */
 function parseSimpleVariant(fd: FormData, name = "Único") {
   const copy = new FormData();
@@ -149,14 +177,20 @@ export async function createProductAction(_prev: ActionState, fd: FormData): Pro
   let id: string | null = null;
   const res = await run(async () => {
     const product = parseProduct(fd);
-    // Validamos precio y stock antes de crear nada, así no queda un producto a medias.
+    // Validamos precio, stock y proveedor antes de crear nada, así no queda un producto a medias.
     const variant = parseSimpleVariant(fd);
     const cost = parseCost(fd);
+    const supplier = parseNewProductSupplier(fd, cost);
     const repo = await getAdminRepo();
     const created = await repo.createProduct(product);
     const variantId = await repo.createVariant(created.id, variant);
     if (cost) await repo.setVariantCost(variantId, cost);
     id = created.id;
+    if (supplier) {
+      const supplierId = await supplierByName(supplier.name, supplier.phone);
+      const offer = offerSchema.safeParse({ ...supplier.offer, supplier_id: supplierId, variant_id: variantId });
+      if (offer.success) await repo.createOffer(offer.data);
+    }
   });
   if (id) redirect(`/admin/productos/${id}?creado=1`);
   return res;

@@ -208,3 +208,23 @@ describe("ventas en local y caja (demo)", () => {
     expect(await repos.admin.listVentasLocales("2000-01-01", "2100-01-01")).toHaveLength(0);
   });
 });
+
+describe("compras conectadas con cada proveedor (demo)", () => {
+  it("al recibir, el precio de ese proveedor queda en su opción del producto", async () => {
+    const a = repos.admin;
+    const sup = await a.createSupplier({
+      name: "Prov demo", kind: "proveedor", shipping_cost: null, commercial_terms: "", warranty: "", contact_name: "",
+      whatsapp: "", email: "", city: "", province: "", cuit: "", payment_terms: "", lead_time_days: null,
+      min_order: "", rating: null, notes: "", active: true,
+    });
+    const [p] = await a.listProducts();
+    const v = p.variants[0];
+    const id = await a.createCompra({ name: "Pedido", supplier_id: sup.id, supplier_name: "Prov demo", supplier_phone: "" });
+    await a.addCompraItem(id, { variant_id: v.id, product_name: p.name, supplier_name: "", supplier_phone: "", qty: 2, unit_cost: 4200, sale_price: null, extras: [] });
+    await a.receiveCompra(id);
+    const offers = (await a.listOffers()).filter((o) => o.supplier_id === sup.id);
+    expect(offers).toHaveLength(1);
+    expect(offers[0]).toMatchObject({ variant_id: v.id, cost: 4200, active: true });
+    expect(offers[0].last_bought_at).toBeTruthy();
+  });
+});

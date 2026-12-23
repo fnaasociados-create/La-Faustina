@@ -4,7 +4,14 @@ import { useState } from "react";
 import { field } from "@/components/ui/styles";
 import { formatPrice, parsePriceToCents, centsToInput } from "@/lib/format";
 
-export type ProductOption = { id: string; label: string; price: number; cost: number | null };
+export type ProductOption = {
+  id: string;
+  label: string;
+  price: number;
+  cost: number | null;
+  /** Proveedor del que sale ese costo (su último precio), si lo hay. */
+  costFrom?: string;
+};
 export type ProductGroup = { category: string; options: ProductOption[] };
 
 /**
@@ -81,6 +88,9 @@ export function CompraItemFields({
                 </optgroup>
               ))}
             </select>
+            {selected?.costFrom && selected.cost !== null && (
+              <p className="mt-1 text-xs text-carbon-500">Última vez {selected.costFrom} nos lo vendió a {formatPrice(selected.cost)}.</p>
+            )}
             {item && !item.variant_id && <p className="mt-1 text-xs text-punzo">Este ítem no estaba conectado a un producto: elegilo para que se sume al stock.</p>}
           </>
         ) : (
