@@ -46,7 +46,7 @@ export function Catalog({
 
       <div className="sticky top-16 z-30 -mx-5 mt-8 bg-negro px-5 py-3 sm:-mx-8 sm:px-8">
         <div className="flex flex-col gap-3 md:flex-row md:items-center">
-          <nav aria-label="Filtrar por categoría" className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5 md:mx-0 md:px-0">
+          <nav aria-label="Filtrar por categoría" className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5 md:mx-0 md:min-w-0 md:flex-1 md:flex-wrap md:gap-y-1 md:overflow-visible md:px-0">
             <Link href="/productos" className={chip(!activeCategory)} aria-current={!activeCategory ? "page" : undefined}>Todo</Link>
             {categories.map((c) => (
               <Link key={c.id} href={`/categoria/${c.slug}`} className={chip(activeCategory === c.slug)} aria-current={activeCategory === c.slug ? "page" : undefined}>
