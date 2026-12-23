@@ -42,7 +42,7 @@ export function AddToCart({ product, variants }: Props) {
     cartDrawer.open();
   }
 
-  const stockText = outOfStock ? "Sin stock por el momento" : variant.stock <= 3 ? `Últimas ${variant.stock} unidades` : "En stock";
+  const stockText = outOfStock ? "Sin stock por el momento" : variant.stock === 1 ? "Última unidad" : variant.stock <= 3 ? `Últimas ${variant.stock} unidades` : "En stock";
 
   return (
     <div>
