@@ -19,7 +19,7 @@ export default async function Home() {
   if (destacados.length === 0) destacados = await store.listProducts({ limit: 4 });
   return (
     <>
-    <div className={`${destacados.length === 0 ? "solo-portada " : ""}relative isolate h-[calc(100svh-4rem)] min-h-[480px] overflow-hidden bg-cuero-900">
+    <div className={`${destacados.length === 0 ? "solo-portada " : ""}relative isolate h-[calc(100svh-4rem)] min-h-[480px] overflow-hidden bg-cuero-900`}>
       <div aria-hidden className="absolute inset-0 -z-20">
         <Image
           src="/portada-caballos.jpg"
