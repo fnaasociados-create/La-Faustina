@@ -28,6 +28,7 @@ import {
   type PackingOrder,
   type MarkPaidResult,
   type ServerOrder,
+  type ComboItem,
   Compra,
   CompraDetail,
   CompraItem,
@@ -475,6 +476,34 @@ export async function createSupabaseRepos(): Promise<{ store: StoreRepository; a
           ),
         );
       }
+    },
+    async listComboItems(comboVariantId) {
+      const res = await sb
+        .from("combo_items")
+        .select("id, combo_variant_id, item_variant_id, quantity, item:product_variants!combo_items_item_variant_id_fkey(name, stock, product:products(name))")
+        .eq("combo_variant_id", comboVariantId)
+        .order("created_at");
+      // Si todavía no se corrió la migración de combos, el panel sigue andando sin combos.
+      if (res.error?.code === "42P01" || res.error?.code === "PGRST205") return [];
+      const rows = check(res) as unknown as (Omit<ComboItem, "product_name" | "variant_name" | "stock"> & {
+        item: { name: string; stock: number; product: { name: string } | null } | null;
+      })[];
+      return rows.map(({ item, ...r }) => ({
+        ...r,
+        product_name: item?.product?.name ?? "",
+        variant_name: item?.name ?? "",
+        stock: item?.stock ?? 0,
+      }));
+    },
+    async setComboItem(comboVariantId, itemVariantId, quantity) {
+      check(
+        await sb
+          .from("combo_items")
+          .upsert({ combo_variant_id: comboVariantId, item_variant_id: itemVariantId, quantity }, { onConflict: "combo_variant_id,item_variant_id" }),
+      );
+    },
+    async removeComboItem(id) {
+      check(await sb.from("combo_items").delete().eq("id", id));
     },
 
     async addImage(productId, file, alt) {

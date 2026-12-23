@@ -10,6 +10,10 @@ import {
 import { PageHeader } from "@/components/admin/page-header";
 import { ProductForm } from "@/components/admin/product-form";
 import { ProductSuppliers } from "@/components/admin/product-suppliers";
+import { ComboPieces } from "@/components/admin/combo-pieces";
+import { variantGroups } from "@/lib/admin-options";
+import type { VariantGroup } from "@/components/admin/offer-fields";
+import type { ComboItem } from "@/lib/types";
 import { VariantFields } from "@/components/admin/variant-fields";
 import { ActionForm, ConfirmAction, SubmitButton } from "@/components/admin/action-form";
 import { ImageUploader } from "@/components/admin/image-uploader";
@@ -33,6 +37,15 @@ export default async function EditarProductoPage({ params, searchParams }: PageP
   const simple = product.variants.length <= 1;
   const costs = await repo.getVariantCosts(product.variants.map((v) => v.id));
   const compras = await repo.listCompras().catch(() => []);
+  // Combos: solo productos sin talles. Un combo no puede llevarse a sí mismo.
+  const single = simple ? product.variants[0] : undefined;
+  const [comboItems, comboGroups]: [ComboItem[], VariantGroup[]] = single
+    ? await Promise.all([
+        repo.listComboItems(single.id),
+        variantGroups(repo).then((gs) => gs.filter((g) => !g.variants.some((v) => v.id === single.id))),
+      ])
+    : [[], []];
+  const isCombo = comboItems.length > 0;
 
   return (
     <>
@@ -61,6 +74,7 @@ export default async function EditarProductoPage({ params, searchParams }: PageP
             variant={simple ? product.variants[0] : undefined}
             cost={simple && product.variants[0] ? costs[product.variants[0].id] : null}
             withPrice={simple}
+            isCombo={isCombo}
             submitText="Guardar cambios"
           />
         </section>
@@ -85,7 +99,9 @@ export default async function EditarProductoPage({ params, searchParams }: PageP
           <ImageUploader action={uploadImageAction.bind(null, product.id)} />
         </section>
 
-        {simple ? (
+        {single && <ComboPieces comboVariantId={single.id} items={comboItems} groups={comboGroups} />}
+
+        {simple && !isCombo ? (
           <details className="rounded-lg border border-carbon/10 bg-white p-5">
             <summary className="cursor-pointer font-display font-semibold text-lg">¿Viene en talles o colores? (ej.: remera M y L)</summary>
             <p className="mb-3 mt-2 text-sm text-carbon-500">Solo para cosas como ropa. Si es una pieza única (un cuchillo, un mate), no hace falta. Para modelos distintos, mejor creá otro producto.</p>
@@ -104,7 +120,7 @@ export default async function EditarProductoPage({ params, searchParams }: PageP
               <div className="mt-3"><SubmitButton variant="secondary">+ Agregar talle / color</SubmitButton></div>
             </ActionForm>
           </details>
-        ) : (
+        ) : !simple ? (
           <section className="rounded-lg border border-carbon/10 bg-white p-5">
             <h2 className="font-display font-semibold text-xl">Talles / colores</h2>
             <p className="mb-4 text-sm text-carbon-500">Cada uno con su precio y stock.</p>
@@ -130,9 +146,9 @@ export default async function EditarProductoPage({ params, searchParams }: PageP
               </ActionForm>
             </details>
           </section>
-        )}
+        ) : null}
 
-        {simple && product.variants[0] && (
+        {simple && product.variants[0] && !isCombo && (
           <details className="rounded-lg border border-carbon/10 bg-white p-5">
             <summary className="cursor-pointer text-sm text-carbon-700">Ajustar stock con motivo (rotura, pérdida, conteo…)</summary>
             <ActionForm action={adjustStockAction.bind(null, product.variants[0].id)} resetOnSuccess className="mt-3 flex flex-wrap items-end gap-2">

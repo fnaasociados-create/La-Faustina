@@ -44,6 +44,18 @@ export type Variant = {
   height_cm: number | null;
 };
 
+/** Pieza de un combo: otro producto de la tienda que va adentro. */
+export type ComboItem = {
+  id: string;
+  combo_variant_id: string;
+  item_variant_id: string;
+  quantity: number;
+  product_name: string;
+  variant_name: string;
+  /** Stock actual de la pieza. */
+  stock: number;
+};
+
 /** Peso y medidas de un bulto (gramos y cm). */
 export type Parcel = { weight_g: number | null; length_cm: number | null; width_cm: number | null; height_cm: number | null };
 

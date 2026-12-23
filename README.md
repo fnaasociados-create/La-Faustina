@@ -115,6 +115,13 @@ Con Supabase configurado, el modo DEMO se desactiva automáticamente.
 - Panel → Movimientos de stock: cada unidad que entra o sale (venta, cancelación, compra recibida, ajuste) queda registrada con quién y cuándo. Hasta una edición directa en la base queda registrada como ajuste.
 - "Comparar precios" recomienda a quién comprar ponderando costo puesto en el depósito, calidad, demora y reclamos; los pesos se ajustan en Configuración.
 
+**Combos**
+
+- Un combo es un producto común (nombre, precio, fotos, descripción) al que se le eligen piezas en Productos → el producto → "¿Es un combo?".
+- El combo no tiene stock propio: su stock es cuántos se pueden armar con lo que hay de cada pieza, y se recalcula solo.
+- Al venderse, `create_order` descuenta cada pieza en el libro de movimientos (nota "Combo: …"). Si el pedido se cancela, las piezas vuelven.
+- Un combo no puede llevar otro combo adentro. Para activarlo en una base que ya existe, correr [supabase/migrations/20261223010000_combos.sql](supabase/migrations/20261223010000_combos.sql) en el SQL Editor (se puede correr más de una vez).
+
 **Depósito**
 
 - Panel → Depósito: los pedidos **pagados** aparecen solos. "Imprimir pendientes" saca todas las etiquetas nuevas de 10×15 cm (ENVÍO o RETIRO, código de barras del pedido, destinatario y lista para armar) y las marca como impresas.

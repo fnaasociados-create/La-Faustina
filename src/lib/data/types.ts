@@ -41,6 +41,7 @@ import type {
   GastoInput,
   VentaLocal,
   VentaLocalInput,
+  ComboItem,
 } from "@/lib/types";
 import type {
   CategoryInput,
@@ -142,6 +143,11 @@ export interface AdminRepository {
   updateVariant(id: string, input: VariantInput): Promise<void>;
   deleteVariant(id: string): Promise<void>;
   bulkUpdateStock(updates: StockUpdate[]): Promise<void>;
+  /** Piezas de un combo (vacío si la variante no es un combo). */
+  listComboItems(comboVariantId: string): Promise<ComboItem[]>;
+  /** Suma una pieza al combo (si ya estaba, cambia la cantidad). */
+  setComboItem(comboVariantId: string, itemVariantId: string, quantity: number): Promise<void>;
+  removeComboItem(id: string): Promise<void>;
 
   addImage(productId: string, file: File, alt: string): Promise<ProductImage>;
   deleteImage(id: string): Promise<void>;

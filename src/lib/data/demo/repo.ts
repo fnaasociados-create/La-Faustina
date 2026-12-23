@@ -18,6 +18,7 @@ import {
   type ProductImage,
   type StoreSettings,
   type Variant,
+  type ComboItem,
   type OfferWithContext,
   type PriceHistoryEntry,
   type Supplier,
@@ -82,6 +83,7 @@ type DemoData = {
   venta_local_items?: VentaLocalItem[];
   gastos?: Gasto[];
   next_venta_local_number?: number;
+  combo_items?: { id: string; combo_variant_id: string; item_variant_id: string; quantity: number; created_at: string }[];
 };
 
 type DemoPO = {
@@ -299,6 +301,16 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
   ): number {
     const v = d.variants.find((x) => x.id === m.variantId);
     if (!v) throw new StoreError("NOT_FOUND", "Variante inexistente.");
+    // Un combo no tiene stock propio: el movimiento va a cada pieza (misma regla que en SQL).
+    const pieces = comboPieces(d, v.id);
+    if (pieces.length) {
+      const comboName = d.products.find((x) => x.id === v.product_id)?.name ?? "";
+      const note = ["Combo: " + comboName, m.note?.trim() || null].filter(Boolean).join(" · ").slice(0, 300);
+      for (const piece of [...pieces].sort((a, b) => a.item_variant_id.localeCompare(b.item_variant_id))) {
+        applyMovement(d, { ...m, variantId: piece.item_variant_id, qty: m.qty * piece.quantity, key: `${m.key}:pieza:${piece.item_variant_id}`, note });
+      }
+      return v.stock;
+    }
     if (d.stock_movements.some((x) => x.idempotency_key === m.key)) return v.stock;
     if (m.qty === 0) return v.stock;
     if (v.stock + m.qty < 0) {
@@ -319,8 +331,37 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
       created_at: nowIso(),
       idempotency_key: m.key,
     });
+    refreshCombos(d);
     return v.stock;
   }
+
+  /** Piezas de un combo (solo las que siguen existiendo). */
+  function comboPieces(d: DemoData, comboVariantId: string) {
+    return (d.combo_items ?? []).filter(
+      (c) => c.combo_variant_id === comboVariantId && d.variants.some((x) => x.id === c.item_variant_id),
+    );
+  }
+
+  /** Stock de cada combo = cuántos se pueden armar con lo que hay de cada pieza. */
+  function refreshCombos(d: DemoData) {
+    const before = new Set((d.combo_items ?? []).map((c) => c.combo_variant_id));
+    d.combo_items = (d.combo_items ?? []).filter(
+      (c) => d.variants.some((x) => x.id === c.combo_variant_id) && d.variants.some((x) => x.id === c.item_variant_id),
+    );
+    for (const comboId of new Set(d.combo_items.map((c) => c.combo_variant_id))) {
+      const combo = d.variants.find((x) => x.id === comboId)!;
+      combo.stock = Math.min(
+        ...comboPieces(d, comboId).map((c) => Math.floor((d.variants.find((x) => x.id === c.item_variant_id)?.stock ?? 0) / c.quantity)),
+      );
+    }
+    // Un combo que se quedó sin piezas (se borraron) queda sin stock, igual que en SQL.
+    for (const comboId of before) {
+      const combo = d.variants.find((x) => x.id === comboId);
+      if (combo && !d.combo_items.some((c) => c.combo_variant_id === comboId)) combo.stock = 0;
+    }
+  }
+
+  const isCombo = (d: DemoData, variantId: string) => (d.combo_items ?? []).some((c) => c.combo_variant_id === variantId);
 
   const UNPAID_LIMIT = 3;
   const EXPIRE_HOURS = 48;
@@ -711,6 +752,7 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
         const variantIds = new Set(d.variants.filter((v) => v.product_id === id).map((v) => v.id));
         for (const o of d.supplier_offers) if (o.variant_id && variantIds.has(o.variant_id)) o.variant_id = null;
         d.variants = d.variants.filter((v) => v.product_id !== id);
+        refreshCombos(d);
         d.images = d.images.filter((i) => i.product_id !== id);
         // Los pedidos conservan nombre y precio copiados; se pierde solo la referencia.
         for (const it of d.order_items) {
@@ -900,7 +942,7 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
       return write((d) => {
         const v = d.variants.find((x) => x.id === id);
         if (!v) throw new StoreError("NOT_FOUND", "Variante inexistente.");
-        const diff = input.stock - v.stock;
+        const diff = isCombo(d, id) ? 0 : input.stock - v.stock;
         Object.assign(v, { ...input, stock: v.stock });
         if (diff !== 0) applyMovement(d, { variantId: id, qty: diff, kind: "ajuste", key: `ajuste:${randomUUID()}`, note: "Edición manual de stock", actor });
       });
@@ -909,6 +951,7 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
     deleteVariant: (id) =>
       write((d) => {
         d.variants = d.variants.filter((v) => v.id !== id);
+        refreshCombos(d);
         for (const it of d.order_items) if (it.variant_id === id) it.variant_id = null;
         for (const o of d.supplier_offers) if (o.variant_id === id) o.variant_id = null;
       }),
@@ -920,11 +963,56 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
           const v = d.variants.find((x) => x.id === u.variant_id);
           if (!v) continue;
           v.price = u.price;
-          const diff = u.stock - v.stock;
+          const diff = isCombo(d, v.id) ? 0 : u.stock - v.stock;
           if (diff !== 0) applyMovement(d, { variantId: v.id, qty: diff, kind: "ajuste", key: `ajuste:${randomUUID()}`, note: "Edición manual de stock", actor });
         }
       });
     },
+
+    listComboItems: (comboVariantId) =>
+      read((d) =>
+        comboPieces(d, comboVariantId).map((c): ComboItem => {
+          const v = d.variants.find((x) => x.id === c.item_variant_id)!;
+          return {
+            id: c.id,
+            combo_variant_id: c.combo_variant_id,
+            item_variant_id: c.item_variant_id,
+            quantity: c.quantity,
+            product_name: d.products.find((p) => p.id === v.product_id)?.name ?? "",
+            variant_name: v.name,
+            stock: v.stock,
+          };
+        }),
+      ),
+
+    setComboItem: (comboVariantId, itemVariantId, quantity) =>
+      write((d) => {
+        if (!d.variants.some((x) => x.id === comboVariantId) || !d.variants.some((x) => x.id === itemVariantId)) {
+          throw new StoreError("NOT_FOUND", "Producto inexistente.");
+        }
+        if (comboVariantId === itemVariantId) throw new StoreError("INVALID_ORDER", "Un combo no puede llevarse a sí mismo.");
+        if (!Number.isInteger(quantity) || quantity < 1 || quantity > 20) throw new StoreError("INVALID_ORDER", "La cantidad va de 1 a 20.");
+        d.combo_items ??= [];
+        if (isCombo(d, itemVariantId)) throw new StoreError("INVALID_ORDER", "Un combo no puede llevar otro combo adentro.");
+        if (d.combo_items.some((c) => c.item_variant_id === comboVariantId)) {
+          throw new StoreError("INVALID_ORDER", "Este producto ya es pieza de otro combo, así que no puede ser un combo.");
+        }
+        const existing = d.combo_items.find((c) => c.combo_variant_id === comboVariantId && c.item_variant_id === itemVariantId);
+        if (existing) existing.quantity = quantity;
+        else d.combo_items.push({ id: randomUUID(), combo_variant_id: comboVariantId, item_variant_id: itemVariantId, quantity, created_at: nowIso() });
+        refreshCombos(d);
+      }),
+
+    removeComboItem: (id) =>
+      write((d) => {
+        const item = (d.combo_items ?? []).find((c) => c.id === id);
+        if (!item) return;
+        d.combo_items = (d.combo_items ?? []).filter((c) => c.id !== id);
+        const combo = d.variants.find((x) => x.id === item.combo_variant_id);
+        // Ya no es combo: queda sin stock hasta que lo carguen a mano (igual que en SQL).
+        if (combo && !isCombo(d, combo.id)) combo.stock = 0;
+        refreshCombos(d);
+      }),
 
     addImage: async (productId, file, alt) => {
       const ext = ALLOWED_IMAGE_TYPES[file.type];
@@ -1171,6 +1259,7 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
     adjustStock: async (variantId, qty, note) => {
       const actor = await opts.getActorEmail();
       return write((d) => {
+        if (isCombo(d, variantId)) throw new StoreError("INVALID_ORDER", "Un combo no tiene stock propio: ajustá el stock de cada pieza.");
         if (!qty) throw new StoreError("INVALID_ORDER", "La cantidad no puede ser cero.");
         if (!note.trim()) throw new StoreError("INVALID_ORDER", "Indicá el motivo del ajuste.");
         return applyMovement(d, { variantId, qty, kind: "ajuste", key: `ajuste:${randomUUID()}`, note: note.trim().slice(0, 300), actor });

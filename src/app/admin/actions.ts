@@ -694,6 +694,26 @@ export async function adjustStockAction(variantId: string, _prev: ActionState, f
   });
 }
 
+// ---------- combos ----------
+
+export async function setComboItemAction(comboVariantId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const itemId = str(fd, "item_variant_id");
+    if (!itemId) invalid("Elegí qué producto va en el combo.");
+    const qty = Number(str(fd, "quantity") || 1);
+    if (!Number.isInteger(qty) || qty < 1 || qty > 20) invalid("La cantidad va de 1 a 20.");
+    await (await getAdminRepo()).setComboItem(comboVariantId, itemId, qty);
+    return "Pieza guardada. El stock del combo se calcula solo.";
+  });
+}
+
+export async function removeComboItemAction(id: string): Promise<ActionState> {
+  return run(async () => {
+    await (await getAdminRepo()).removeComboItem(id);
+    return "Pieza quitada del combo.";
+  });
+}
+
 // ---------- calidad ----------
 
 export async function createClaimAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
