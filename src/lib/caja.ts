@@ -130,3 +130,34 @@ export function diaSiguiente(d: string): string {
   const [y, m, dd] = d.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, dd + 1)).toISOString().slice(0, 10);
 }
+
+/** Día de la semana y fecha para el encabezado: "Miércoles 23 de diciembre". */
+export function fechaLarga(dia: string): string {
+  const [y, m, d] = dia.split("-").map(Number);
+  const s = new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+export type StockAlerta = { productId: string; name: string; stock: number };
+
+/** Productos publicados sin stock y con poco stock (1 o 2), sin contar los combos (su stock depende de las piezas). */
+export function alertasStock(
+  products: { id: string; name: string; active: boolean; variants: { id: string; name: string; stock: number; active: boolean }[] }[],
+  comboIds: Set<string> = new Set(),
+  poco = 2,
+) {
+  const sin: StockAlerta[] = [];
+  const bajo: StockAlerta[] = [];
+  for (const p of products) {
+    if (!p.active) continue;
+    for (const v of p.variants) {
+      if (!v.active) continue;
+      const name = p.variants.length > 1 ? `${p.name} · ${v.name}` : p.name;
+      const a = { productId: p.id, name, stock: v.stock };
+      if (v.stock <= 0 && !comboIds.has(v.id)) sin.push(a);
+      else if (v.stock <= poco && !comboIds.has(v.id)) bajo.push(a);
+    }
+  }
+  const byName = (a: StockAlerta, b: StockAlerta) => a.name.localeCompare(b.name, "es");
+  return { sin: sin.sort(byName), bajo: bajo.sort((a, b) => a.stock - b.stock || byName(a, b)) };
+}

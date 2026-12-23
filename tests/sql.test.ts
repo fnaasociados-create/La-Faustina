@@ -592,7 +592,8 @@ describe("combos", () => {
     await admin(() => db.query(`update product_variants set stock = 50 where sku = 'COMBO-T'`));
     expect(await stockOf("COMBO-T")).toBe(3);
     const combo = await variantId("COMBO-T");
-    const ajustes = await db.query<{ n: number }>(`select count(*)::int n from stock_movements where variant_id = $1`, [combo]);
+    const ajustes = await db.query<{ n: number }>(`select count(*)::int n from stock_movements where variant_id = $1 and kind <> 'inicial'`, [combo]);
+    // El alta del producto con stock deja su "Stock inicial"; después, editar el stock del combo no registra nada.
     expect(ajustes.rows[0].n).toBe(0);
     await expect(admin(() => db.query(`select admin_adjust_stock($1, 1, 'x')`, [combo]))).rejects.toThrow(/combo no tiene stock propio/);
   });

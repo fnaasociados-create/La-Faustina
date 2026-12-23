@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Boxes, Home, Settings, ShoppingBag, Truck, Wallet } from "lucide-react";
 
 /**
  * Menú corto: 6 secciones. Cada sección agrupa sus páginas en pestañas
@@ -58,7 +59,7 @@ export function AdminNav() {
   const pathname = usePathname();
   const current = sectionFor(pathname);
   return (
-    <nav className="flex gap-1 overflow-x-auto lg:flex-col" aria-label="Panel">
+    <nav className="hidden gap-1 lg:flex lg:flex-col" aria-label="Panel">
       {SECTIONS.map((s) => {
         const active = current?.href === s.href;
         return (
@@ -92,6 +93,45 @@ export function SectionTabs() {
             className={`shrink-0 border-b-2 px-3 pb-2 pt-1 text-sm transition ${active ? "border-cuero font-semibold text-carbon" : "border-transparent text-carbon-500 hover:text-carbon"}`}
           >
             {t.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+const ICON: Record<string, typeof Home> = {
+  "/admin": Home,
+  "/admin/ventas-local": ShoppingBag,
+  "/admin/caja": Wallet,
+  "/admin/vitrina": Boxes,
+  "/admin/mis-compras": Truck,
+  "/admin/configuracion": Settings,
+};
+
+/** Barra fija abajo en el celular: las secciones a un toque con el pulgar. */
+export function MobileNav() {
+  const pathname = usePathname();
+  const current = sectionFor(pathname);
+  const items = SECTIONS.filter((s) => s.href !== "/admin/configuracion");
+  return (
+    <nav
+      aria-label="Panel"
+      className="fixed inset-x-0 bottom-0 z-40 grid border-t border-carbon/10 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden"
+      style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
+    >
+      {items.map((s) => {
+        const active = current?.href === s.href;
+        const Icon = ICON[s.href] ?? Home;
+        return (
+          <Link
+            key={s.href}
+            href={s.href}
+            aria-current={active ? "page" : undefined}
+            className={`flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] ${active ? "font-semibold text-cuero" : "text-carbon-500"}`}
+          >
+            <Icon aria-hidden="true" className="size-5" strokeWidth={active ? 2.25 : 1.75} />
+            {s.label}
           </Link>
         );
       })}
