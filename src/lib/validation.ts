@@ -129,6 +129,7 @@ export const settingsSchema = z.object({
   transfer_instructions: trimmed(1000),
   contact_email: z.email("Email inválido.").or(z.literal("")),
   contact_whatsapp: trimmed(30),
+  contact_instagram: trimmed(120).regex(/^(@?[A-Za-z0-9._]{1,30}|(https?:\/\/)?(www\.)?instagram\.com\/[A-Za-z0-9._]{1,30}\/?)?$/, "Instagram: escribí el usuario (ej.: @lafaustina) o el enlace del perfil."),
   pickup_address: trimmed(200),
   pickup_hours: trimmed(200),
   business_legal_name: trimmed(160),

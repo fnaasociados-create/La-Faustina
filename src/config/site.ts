@@ -15,6 +15,8 @@ export const site = {
   currency: "ARS",
   locale: "es-AR",
   orderPrefix: "LF-",
+  /** Dominio público de la tienda. Se usa para Google (mapa del sitio) y la vista previa al compartir. */
+  url: "https://lafaustinaar.com",
 } as const;
 
 /** Panel de MiCorreo (Correo Argentino): ahí se pagan e imprimen las etiquetas de envío. */

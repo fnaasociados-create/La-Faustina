@@ -6,11 +6,22 @@ import { Gallery } from "@/components/tienda/gallery";
 import { AddToCart } from "@/components/tienda/add-to-cart";
 import { ProductGrid } from "@/components/tienda/product-card";
 import { container } from "@/components/ui/styles";
+import { site } from "@/config/site";
+import { mercadoPagoConfigured } from "@/lib/payments/mercadopago";
 
 export async function generateMetadata({ params }: PageProps<"/producto/[slug]">): Promise<Metadata> {
   const { slug } = await params;
   const p = await (await getStore()).getProductBySlug(slug);
-  return { title: p?.name ?? "Producto", description: p?.description.slice(0, 160) };
+  if (!p) return { title: "Producto" };
+  const description = (p.description || site.description).slice(0, 160);
+  const image = p.images[0]?.url;
+  // Al compartir el link del producto se ve su foto, su nombre y la descripción.
+  return {
+    title: p.name,
+    description,
+    alternates: { canonical: `/producto/${p.slug}` },
+    openGraph: { type: "website", title: p.name, description, url: `/producto/${p.slug}`, ...(image ? { images: [{ url: image, alt: p.name }] } : {}) },
+  };
 }
 
 export default async function ProductoPage({ params }: PageProps<"/producto/[slug]">) {
@@ -49,7 +60,7 @@ export default async function ProductoPage({ params }: PageProps<"/producto/[slu
           </div>
           <dl className="mt-10 space-y-1 text-[15px]">
             {[
-              ["Pago", "Mercado Pago o transferencia"],
+              ["Pago", mercadoPagoConfigured() ? "Mercado Pago o transferencia" : "Transferencia bancaria"],
               ["Entrega", "Correo Argentino a todo el país o retiro en Brandsen"],
               ["Arrepentimiento", "10 días corridos desde la entrega"],
             ].map(([k, v]) => (

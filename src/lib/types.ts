@@ -226,6 +226,8 @@ export type StoreSettings = {
   transfer_instructions: string;
   contact_email: string;
   contact_whatsapp: string;
+  /** Usuario o enlace de Instagram (ej.: @lafaustina). */
+  contact_instagram: string;
   pickup_address: string;
   pickup_hours: string;
   business_legal_name: string;
@@ -250,6 +252,7 @@ export const EMPTY_SETTINGS: StoreSettings = {
   transfer_instructions: "",
   contact_email: "",
   contact_whatsapp: "",
+  contact_instagram: "",
   pickup_address: "",
   pickup_hours: "",
   business_legal_name: "",

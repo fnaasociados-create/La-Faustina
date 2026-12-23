@@ -36,6 +36,7 @@ const groups: { title: string; help: string; fields: [keyof StoreSettings, strin
     fields: [
       ["contact_email", "Email de contacto"],
       ["contact_whatsapp", "WhatsApp (ej.: +54 9 2223 …)"],
+      ["contact_instagram", "Instagram (usuario, ej.: @lafaustina)"],
       ["pickup_address", "Dirección de retiro en Brandsen"],
       ["pickup_hours", "Días y horarios de retiro"],
     ],
