@@ -569,6 +569,8 @@ export type VentaLocal = {
   channel: VentaChannel;
   payment_method: CajaMethod;
   customer: string;
+  /** Teléfono del cliente (opcional, "" si no se cargó). */
+  customer_phone: string;
   note: string;
   subtotal: number;
   discount: number;
@@ -589,6 +591,8 @@ export type VentaLocalInput = {
   channel: VentaChannel;
   payment_method: CajaMethod;
   customer: string;
+  /** Teléfono del cliente (opcional). */
+  customer_phone?: string;
   note: string;
   /** Centavos. */
   discount: number;
@@ -614,4 +618,13 @@ export type CajaData = {
   web: { total: number; payment_method: PaymentMethod; created_at: string }[];
   /** Pagos a proveedores cargados en Compras. */
   pagos_proveedores: { amount: number; paid_at: string }[];
+};
+
+/** Pedido web con sus productos, para la lista de todas las ventas. */
+export type OrderWithItems = Order & { items: { product_name: string; variant_name: string; quantity: number }[] };
+
+/** Lo mínimo de cada venta para armar la lista de clientes. */
+export type ClientesData = {
+  orders: Pick<Order, "id" | "number" | "customer_name" | "customer_phone" | "customer_email" | "total" | "created_at" | "status" | "payment_status">[];
+  ventas: Pick<VentaLocal, "id" | "number" | "customer" | "customer_phone" | "total" | "sold_on" | "created_at" | "status" | "channel">[];
 };

@@ -61,6 +61,7 @@ beforeAll(async () => {
   await db.exec(readFileSync("supabase/migrations/20261211000000_compras_por_proveedor.sql", "utf8"));
   await db.exec(readFileSync("supabase/migrations/20261223000000_ventas_locales_gastos.sql", "utf8"));
   await db.exec(readFileSync("supabase/migrations/20261223010000_combos.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261224000000_clientes.sql", "utf8"));
   await db.exec(readFileSync("supabase/seed.sql", "utf8"));
   await db.exec(readFileSync("tests/fixtures/demo-products.sql", "utf8"));
   await db.exec(`update private.server_config set key_hash = encode(sha256(convert_to('${KEY}', 'UTF8')), 'hex')`);
@@ -633,5 +634,19 @@ describe("combos", () => {
     const combo = await variantId("COMBO-T");
     await admin(() => db.query(`delete from combo_items where combo_variant_id = $1`, [combo]));
     expect(await stockOf("COMBO-T")).toBe(0);
+  });
+});
+
+describe("clientes (SQL)", () => {
+  it("la venta rápida guarda el teléfono del cliente, solo con números y + ( ) -", async () => {
+    await db.exec(`update product_variants set stock = 5 where sku = 'DEMO-07-1'`);
+    const v = await variantId("DEMO-07-1");
+    const payload = JSON.stringify({
+      client_key: "clave-cliente-tel-1", channel: "whatsapp", payment_method: "efectivo", customer: "Antonia",
+      customer_phone: "+54 9 2223 15-123456 <script>", items: [{ variant_id: v, qty: 1, unit_price: 1000 }],
+    });
+    const r = await as("authenticated", ADMIN, () => db.query<{ admin_create_venta_local: { id: string } }>(`select admin_create_venta_local($1::jsonb)`, [payload]));
+    const row = (await db.query<{ customer_phone: string }>(`select customer_phone from ventas_locales where id = $1`, [r.rows[0].admin_create_venta_local.id])).rows[0];
+    expect(row.customer_phone).toBe("+54 9 2223 15-123456 ");
   });
 });

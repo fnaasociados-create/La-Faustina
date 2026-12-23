@@ -15,8 +15,10 @@ export const SECTIONS = [
     label: "Ventas",
     tabs: [
       { href: "/admin/ventas-local", label: "Venta rápida" },
+      { href: "/admin/ventas", label: "Todas" },
       { href: "/admin/pedidos", label: "Pedidos web" },
       { href: "/admin/deposito", label: "Armar y despachar" },
+      { href: "/admin/clientes", label: "Clientes" },
     ],
   },
   {

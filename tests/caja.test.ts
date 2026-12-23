@@ -4,7 +4,7 @@ import type { VentaLocal } from "@/lib/types";
 
 const venta = (v: Partial<VentaLocal>): VentaLocal => ({
   id: Math.random().toString(), number: 1, sold_on: "2026-12-10", channel: "local", payment_method: "efectivo",
-  customer: "", note: "", subtotal: 0, discount: 0, total: 0, cost_total: 0, status: "registrada",
+  customer: "", customer_phone: "", note: "", subtotal: 0, discount: 0, total: 0, cost_total: 0, status: "registrada",
   actor_email: null, created_at: "2026-12-10T15:00:00Z", anulada_at: null, anulada_motivo: "", items: [], ...v,
 });
 

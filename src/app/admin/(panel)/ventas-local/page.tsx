@@ -11,6 +11,7 @@ import { VentaRapidaForm, type VentaGroup } from "@/components/admin/venta-rapid
 import { Badge } from "@/components/ui/badges";
 import { btn } from "@/components/ui/styles";
 import { anularVentaLocalAction } from "@/app/admin/actions";
+import { agruparClientes } from "@/lib/clientes";
 
 export const metadata = { title: "Venta rápida" };
 
@@ -38,6 +39,11 @@ export default async function VentasLocalPage({ searchParams }: Props) {
     .sort(([a], [b]) => a.localeCompare(b, "es"))
     .map(([category, options]) => ({ category, options: options.sort((a, b) => a.label.localeCompare(b.label, "es")) }));
 
+  const clientes = agruparClientes(await repo.clientesData())
+    .filter((c) => c.name)
+    .slice(0, 500)
+    .map((c) => ({ name: c.name, phone: c.phone }));
+
   let ventas: VentaLocal[] = [];
   let falta: string | null = null;
   try {
@@ -59,7 +65,7 @@ export default async function VentasLocalPage({ searchParams }: Props) {
       ) : (
         <>
           {groups.length ? (
-            <VentaRapidaForm groups={groups} today={diaAR(new Date())} />
+            <VentaRapidaForm groups={groups} today={diaAR(new Date())} clientes={clientes} />
           ) : (
             <p className="text-sm text-carbon-500">Primero cargá productos en Productos → Lista y edición.</p>
           )}
@@ -111,7 +117,7 @@ export default async function VentasLocalPage({ searchParams }: Props) {
                         {formatPrice(gananciaVenta(v))}
                         {ventaSinCosto(v) && <span className="block text-xs text-carbon-500">falta costo</span>}
                       </td>
-                      <td className="px-4 py-2.5 align-top text-xs text-carbon-500">{[v.customer, v.note].filter(Boolean).join(" · ")}</td>
+                      <td className="px-4 py-2.5 align-top text-xs text-carbon-500">{[v.customer, v.customer_phone, v.note].filter(Boolean).join(" · ")}</td>
                       <td className="px-4 py-2.5 text-right align-top no-underline">
                         {anulada ? (
                           <Badge tone="neutral">Anulada</Badge>

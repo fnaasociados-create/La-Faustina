@@ -41,6 +41,8 @@ import type {
   GastoInput,
   VentaLocal,
   VentaLocalInput,
+  OrderWithItems,
+  ClientesData,
   ComboItem,
 } from "@/lib/types";
 import type {
@@ -214,6 +216,10 @@ export interface AdminRepository {
   listGastos(from: string, to: string): Promise<Gasto[]>;
   createGasto(input: GastoInput): Promise<void>;
   deleteGasto(id: string): Promise<void>;
+  /** Pedidos web del período (fecha del pedido en hora de Argentina), con sus productos. */
+  listOrdersBetween(from: string, to: string): Promise<OrderWithItems[]>;
+  /** Ventas web y en local (las últimas miles) para armar la lista de clientes. */
+  clientesData(): Promise<ClientesData>;
   /** Todo lo que entra y sale en el período, para la caja. */
   caja(from: string, to: string): Promise<CajaData>;
 
