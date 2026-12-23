@@ -1499,7 +1499,7 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
           .sort((a, b) => b.sold_on.localeCompare(a.sold_on) || b.number - a.number)
           .map(({ client_key: _k, ...v }): VentaLocal => {
             void _k;
-            return { ...v, items: (d.venta_local_items ?? []).filter((i) => i.venta_id === v.id).sort((a, b) => a.sort_order - b.sort_order) };
+            return { ...v, customer_phone: v.customer_phone ?? "", items: (d.venta_local_items ?? []).filter((i) => i.venta_id === v.id).sort((a, b) => a.sort_order - b.sort_order) };
           }),
       ),
 
@@ -1549,7 +1549,8 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
         }
         (d.ventas_locales ??= []).push({
           id, number, sold_on: date, channel: input.channel, payment_method: input.payment_method,
-          customer: input.customer.trim().slice(0, 120), note: input.note.trim().slice(0, 300),
+          customer: input.customer.trim().slice(0, 120), customer_phone: (input.customer_phone ?? "").replace(/[^0-9+() -]/g, "").slice(0, 40),
+          note: input.note.trim().slice(0, 300),
           subtotal, discount: input.discount, total: subtotal - input.discount, cost_total: cost,
           status: "registrada", actor_email: actor, created_at: nowIso(), anulada_at: null, anulada_motivo: "", client_key: key,
         });
@@ -1591,6 +1592,29 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
       write((d) => {
         d.gastos = (d.gastos ?? []).filter((g) => g.id !== id);
       }),
+
+    listOrdersBetween: (from, to) =>
+      read((d) =>
+        d.orders
+          .filter((o) => { const dia = diaAR(o.created_at); return dia >= from && dia <= to; })
+          .sort((a, b) => b.created_at.localeCompare(a.created_at))
+          .map((o) => ({
+            ...o,
+            items: d.order_items.filter((i) => i.order_id === o.id).map((i) => ({ product_name: i.product_name, variant_name: i.variant_name, quantity: i.quantity })),
+          })),
+      ),
+
+    clientesData: () =>
+      read((d) => ({
+        orders: d.orders.map((o) => ({
+          id: o.id, number: o.number, customer_name: o.customer_name, customer_phone: o.customer_phone, customer_email: o.customer_email,
+          total: o.total, created_at: o.created_at, status: o.status, payment_status: o.payment_status,
+        })),
+        ventas: (d.ventas_locales ?? []).map((v) => ({
+          id: v.id, number: v.number, customer: v.customer, customer_phone: v.customer_phone ?? "", total: v.total,
+          sold_on: v.sold_on, created_at: v.created_at, status: v.status, channel: v.channel,
+        })),
+      })),
 
     caja: async (from, to) => {
       const [ventas, gastos] = await Promise.all([admin.listVentasLocales(from, to), admin.listGastos(from, to)]);

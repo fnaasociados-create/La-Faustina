@@ -35,6 +35,8 @@ import {
   CompraSummary,
   type Gasto,
   type VentaLocal,
+  type OrderWithItems,
+  type ClientesData,
 } from "@/lib/types";
 import { FALTA_MIGRACION, diaSiguiente } from "@/lib/caja";
 import { resumenCompra } from "@/lib/compras";
@@ -127,9 +129,12 @@ function checkCaja<T>(res: { data: T; error: PostgrestError | null }): T {
 }
 
 const VENTA_FIELDS =
-  "id,number,sold_on,channel,payment_method,customer,note,subtotal,discount,total,cost_total,status,actor_email,created_at,anulada_at,anulada_motivo, items:venta_local_items(id,venta_id,variant_id,product_name,qty,unit_price,is_gift,unit_cost,sort_order)";
+  "id,number,sold_on,channel,payment_method,customer,customer_phone,note,subtotal,discount,total,cost_total,status,actor_email,created_at,anulada_at,anulada_motivo, items:venta_local_items(id,venta_id,variant_id,product_name,qty,unit_price,is_gift,unit_cost,sort_order)";
 const GASTO_FIELDS = "id,spent_on,detail,amount,payment_method,actor_email,created_at";
-const sortVenta = (v: VentaLocal): VentaLocal => ({ ...v, items: [...v.items].sort((a, b) => a.sort_order - b.sort_order) });
+const VENTA_FIELDS_SIN_TEL = VENTA_FIELDS.replace("customer_phone,", "");
+const sortVenta = (v: VentaLocal): VentaLocal => ({ ...v, customer_phone: v.customer_phone ?? "", items: [...v.items].sort((a, b) => a.sort_order - b.sort_order) });
+/** Columna que todavía no existe (falta correr la migración de clientes). */
+const missingColumn = (e: PostgrestError | null) => e?.code === "42703" || e?.code === "PGRST204";
 
 function check<T>(res: { data: T; error: PostgrestError | null }): T {
   if (res.error) fail(res.error);
@@ -836,11 +841,31 @@ export async function createSupabaseRepos(): Promise<{ store: StoreRepository; a
 
     // ---------- Ventas en local, gastos y caja ----------
     async listVentasLocales(from, to) {
-      const rows = checkCaja(
-        await sb.from("ventas_locales").select(VENTA_FIELDS).gte("sold_on", from).lte("sold_on", to)
-          .order("sold_on", { ascending: false }).order("number", { ascending: false }).limit(2000),
-      ) as unknown as VentaLocal[];
-      return rows.map(sortVenta);
+      const query = (fields: string) =>
+        sb.from("ventas_locales").select(fields).gte("sold_on", from).lte("sold_on", to)
+          .order("sold_on", { ascending: false }).order("number", { ascending: false }).limit(2000);
+      let res = await query(VENTA_FIELDS);
+      if (missingColumn(res.error)) res = await query(VENTA_FIELDS_SIN_TEL);
+      return (checkCaja(res) as unknown as VentaLocal[]).map(sortVenta);
+    },
+    async listOrdersBetween(from, to) {
+      return check(
+        await sb.from("orders").select("*, items:order_items(product_name, variant_name, quantity)")
+          .gte("created_at", `${from}T00:00:00-03:00`).lt("created_at", `${diaSiguiente(to)}T00:00:00-03:00`)
+          .order("created_at", { ascending: false }).limit(2000),
+      ) as unknown as OrderWithItems[];
+    },
+    async clientesData() {
+      const orders = check(
+        await sb.from("orders").select("id,number,customer_name,customer_phone,customer_email,total,created_at,status,payment_status")
+          .order("created_at", { ascending: false }).limit(5000),
+      ) as ClientesData["orders"];
+      const q = (fields: string) => sb.from("ventas_locales").select(fields).order("created_at", { ascending: false }).limit(5000);
+      let res = await q("id,number,customer,customer_phone,total,sold_on,created_at,status,channel");
+      if (missingColumn(res.error)) res = await q("id,number,customer,total,sold_on,created_at,status,channel");
+      // Sin la migración de ventas en local, los clientes salen solo de la web.
+      const ventas = missingTable(res.error) ? [] : (check(res) as unknown as ClientesData["ventas"]).map((v) => ({ ...v, customer_phone: v.customer_phone ?? "" }));
+      return { orders, ventas };
     },
     async createVentaLocal(input) {
       const res = await sb.rpc("admin_create_venta_local", { payload: input });

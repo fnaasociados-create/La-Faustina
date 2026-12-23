@@ -1239,6 +1239,7 @@ export async function createVentaLocalAction(_prev: ActionState, fd: FormData): 
       channel: channel as VentaChannel,
       payment_method: medio(fd),
       customer: str(fd, "customer").trim().slice(0, 120),
+      customer_phone: str(fd, "customer_phone").replace(/[^0-9+() -]/g, "").slice(0, 40),
       note: str(fd, "note").trim().slice(0, 300),
       discount,
       items: lineasVenta(str(fd, "items")),

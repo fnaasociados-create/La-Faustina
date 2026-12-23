@@ -19,20 +19,22 @@ const nuevaClave = () => (typeof crypto !== "undefined" && "randomUUID" in crypt
  * Venta rápida: lo mismo que se anotaba en la planilla (producto, cantidad,
  * regalo, cómo se cobró), pero descuenta el stock solo y queda en la caja.
  */
-export function VentaRapidaForm({ groups, today }: { groups: VentaGroup[]; today: string }) {
+export type ClienteConocido = { name: string; phone: string };
+
+export function VentaRapidaForm({ groups, today, clientes = [] }: { groups: VentaGroup[]; today: string; clientes?: ClienteConocido[] }) {
   const [state, formAction, pending] = useActionState(createVentaLocalAction, {});
   // Cada venta guardada arma un formulario nuevo (limpio y con clave nueva).
   const [okAt, setOkAt] = useState<number | undefined>();
   if (state.ok && state.at !== okAt) setOkAt(state.at);
   return (
     <div>
-      <VentaFields key={okAt ?? 0} groups={groups} today={today} pending={pending} submit={(fd) => startTransition(() => formAction(fd))} />
+      <VentaFields key={okAt ?? 0} groups={groups} today={today} clientes={clientes} pending={pending} submit={(fd) => startTransition(() => formAction(fd))} />
       <Feedback state={state} />
     </div>
   );
 }
 
-function VentaFields({ groups, today, pending, submit }: { groups: VentaGroup[]; today: string; pending: boolean; submit: (fd: FormData) => void }) {
+function VentaFields({ groups, today, clientes, pending, submit }: { groups: VentaGroup[]; today: string; clientes: ClienteConocido[]; pending: boolean; submit: (fd: FormData) => void }) {
   const all = useMemo(() => groups.flatMap((g) => g.options), [groups]);
   const [clave] = useState(nuevaClave);
   const [seq, setSeq] = useState(1);
@@ -41,6 +43,7 @@ function VentaFields({ groups, today, pending, submit }: { groups: VentaGroup[];
   const [method, setMethod] = useState<CajaMethod | "">("");
   const [date, setDate] = useState(today);
   const [customer, setCustomer] = useState("");
+  const [phone, setPhone] = useState("");
   const [note, setNote] = useState("");
   const [discount, setDiscount] = useState("");
 
@@ -179,9 +182,29 @@ function VentaFields({ groups, today, pending, submit }: { groups: VentaGroup[];
         </div>
         <div>
           <label className={label} htmlFor="venta-customer">Cliente (opcional)</label>
-          <input id="venta-customer" name="customer" maxLength={120} value={customer} onChange={(e) => setCustomer(e.target.value)} className={field} />
+          <input
+            id="venta-customer"
+            name="customer"
+            maxLength={120}
+            list="clientes-conocidos"
+            autoComplete="off"
+            value={customer}
+            onChange={(e) => {
+              setCustomer(e.target.value);
+              const known = clientes.find((c) => c.name === e.target.value);
+              if (known?.phone && !phone) setPhone(known.phone);
+            }}
+            className={field}
+          />
+          <datalist id="clientes-conocidos">
+            {clientes.map((c) => <option key={`${c.name}-${c.phone}`} value={c.name}>{c.phone}</option>)}
+          </datalist>
         </div>
-        <div className="sm:col-span-2">
+        <div>
+          <label className={label} htmlFor="venta-phone">Teléfono (opcional)</label>
+          <input id="venta-phone" name="customer_phone" type="tel" inputMode="tel" maxLength={40} value={phone} onChange={(e) => setPhone(e.target.value)} className={field} />
+        </div>
+        <div className="sm:col-span-3">
           <label className={label} htmlFor="venta-note">Nota (opcional)</label>
           <input id="venta-note" name="note" maxLength={300} placeholder="Ej.: pagó 50.000, falta el resto" value={note} onChange={(e) => setNote(e.target.value)} className={field} />
         </div>
