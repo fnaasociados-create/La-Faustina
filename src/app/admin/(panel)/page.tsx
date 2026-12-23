@@ -1,53 +1,200 @@
 import Link from "next/link";
 import { getAdminRepo } from "@/lib/data";
 import { requireAdmin } from "@/lib/auth";
-import { OrdersTable } from "@/components/admin/orders-table";
-import { PageHeader } from "@/components/admin/page-header";
+import { StoreError } from "@/lib/data/types";
+import { formatOrderNumber, formatPrice } from "@/lib/format";
+import { FALTA_MIGRACION, METHOD_LABEL, alertasStock, diaAR, fechaLarga, mesDe, resumenCaja } from "@/lib/caja";
+import { CAJA_METHODS, type CajaData } from "@/lib/types";
 import { ToPack } from "@/components/admin/to-pack";
-import { btn } from "@/components/ui/styles";
 
+/**
+ * Inicio de hoy: lo que pasó hoy y lo que hay que hacer, pensado para el celular.
+ * Primero los botones de todos los días, después la plata de hoy, lo pendiente y el stock.
+ */
 export default async function AdminHome() {
   const admin = await requireAdmin();
   const repo = await getAdminRepo();
-  const [stats, settings, queue] = await Promise.all([repo.dashboard(), repo.getSettings(), repo.listFulfillmentQueue()]);
-  const cards = [
-    { label: "Pedidos nuevos", value: stats.orders_new, href: "/admin/pedidos", alert: stats.orders_new > 0 },
-    { label: "Pagos a verificar", value: stats.orders_payment_pending, href: "/admin/pedidos?vista=pago", alert: stats.orders_payment_pending > 0 },
-    { label: "Sin stock", value: stats.variants_out_of_stock, href: "/admin/vitrina", alert: stats.variants_out_of_stock > 0 },
-    { label: "Productos publicados", value: stats.products_active, href: "/admin/productos", alert: false },
-  ];
+  const hoy = diaAR(new Date());
+  const mes = mesDe(null);
+
+  const cajaDe = async (from: string, to: string): Promise<CajaData | null> => {
+    try {
+      return await repo.caja(from, to);
+    } catch (err) {
+      if (err instanceof StoreError && err.message === FALTA_MIGRACION) return null;
+      throw err;
+    }
+  };
+  const [stats, settings, queue, products, cajaHoy, cajaMes] = await Promise.all([
+    repo.dashboard(),
+    repo.getSettings(),
+    repo.listFulfillmentQueue(),
+    repo.listProducts(),
+    cajaDe(hoy, hoy),
+    cajaDe(mes.from, hoy),
+  ]);
+
+  const rHoy = cajaHoy ? resumenCaja(cajaHoy) : null;
+  const rMes = cajaMes ? resumenCaja(cajaMes) : null;
+  const stock = alertasStock(products);
   const missingTransfer = !settings.transfer_cbu && !settings.transfer_alias;
+  const ventasHoy = (cajaHoy?.ventas ?? []).filter((v) => v.status === "registrada");
+  const medios = rHoy ? CAJA_METHODS.filter((m) => m === "efectivo" || m === "transferencia" || rHoy.entradas[m]) : [];
+
+  const acciones = [
+    { href: "/admin/ventas-local", label: "Venta rápida", hint: "En persona, WhatsApp o Instagram", primary: true },
+    { href: "/admin/productos/nuevo", label: "Nuevo producto", hint: "Con fotos desde el celular" },
+    { href: "/admin/gastos", label: "Gasto", hint: "Bolsas, envíos, nafta…" },
+    { href: "/admin/mis-compras", label: "Pedido a proveedor", hint: "Lo que hay que comprar" },
+  ];
+  const pendientes = [
+    stats.orders_payment_pending > 0 && {
+      href: "/admin/pedidos?vista=pago",
+      text: `${stats.orders_payment_pending} pago${stats.orders_payment_pending === 1 ? "" : "s"} por transferencia para verificar`,
+    },
+    stats.orders_new > 0 && { href: "/admin/pedidos", text: `${stats.orders_new} pedido${stats.orders_new === 1 ? "" : "s"} web nuevo${stats.orders_new === 1 ? "" : "s"}` },
+    missingTransfer && { href: "/admin/configuracion", text: "Faltan los datos de transferencia para los clientes" },
+  ].filter(Boolean) as { href: string; text: string }[];
 
   return (
-    <>
-      <PageHeader title={`Hola, ${admin.display_name.split(" ")[0]}`} description="Resumen de la tienda." />
-      {missingTransfer && (
-        <div className="mb-6 rounded-lg border border-suela/40 bg-suela/10 p-4 text-sm">
-          <strong>Falta cargar los datos de transferencia.</strong> Los clientes verán un aviso genérico hasta que los completes en{" "}
-          <Link href="/admin/configuracion" className="font-semibold text-cuero underline">Configuración</Link>.
-        </div>
-      )}
-      <div className="mb-6 flex flex-wrap gap-2">
-        <Link href="/admin/ventas-local" className={btn.primary}>+ Venta rápida</Link>
-        <Link href="/admin/caja" className={btn.secondary}>Ver caja</Link>
-        <Link href="/admin/productos/nuevo" className={btn.secondary}>+ Nuevo producto</Link>
-        <Link href="/admin/mis-compras" className={btn.secondary}>+ Pedido a proveedor</Link>
-        <Link href="/admin/vitrina" className={btn.secondary}>Ver vitrina y ganancias</Link>
-      </div>
-      <div className="mb-8"><ToPack queue={queue} /></div>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {cards.map((c) => (
-          <Link key={c.label} href={c.href} className="rounded-lg border border-carbon/10 bg-white p-5 transition hover:border-cuero/40">
-            <p className="text-xs uppercase tracking-wide text-carbon-500">{c.label}</p>
-            <p className={`mt-2 font-display font-semibold text-4xl ${c.alert ? "text-cuero" : "text-carbon"}`}>{c.value}</p>
+    <div className="space-y-6">
+      <header>
+        <p className="text-sm text-carbon-500">{fechaLarga(hoy)}</p>
+        <h1 className="font-display text-3xl font-semibold">Hola, {admin.display_name.split(" ")[0]}</h1>
+      </header>
+
+      <nav aria-label="Acciones rápidas" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {acciones.map((a) => (
+          <Link
+            key={a.href}
+            href={a.href}
+            className={`flex min-h-24 flex-col justify-between rounded-lg border p-4 transition ${a.primary ? "border-cuero-800 bg-cuero-800 text-crudo-100 hover:bg-cuero" : "border-carbon/10 bg-white hover:border-cuero/40"}`}
+          >
+            <span className="text-lg font-semibold">+ {a.label}</span>
+            <span className={`text-xs ${a.primary ? "text-crudo-100/80" : "text-carbon-500"}`}>{a.hint}</span>
           </Link>
         ))}
-      </div>
-      <div className="mb-3 mt-10 flex items-center justify-between">
-        <h2 className="font-display font-semibold text-2xl">Últimos pedidos</h2>
-        <Link href="/admin/pedidos" className="text-sm font-semibold text-cuero hover:underline">Ver todos →</Link>
-      </div>
-      <OrdersTable orders={stats.recent_orders} />
-    </>
+      </nav>
+
+      <section aria-labelledby="titulo-hoy" className="rounded-lg border border-carbon/10 bg-white p-5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="titulo-hoy" className="font-display text-2xl font-semibold">Hoy</h2>
+          <Link href="/admin/caja" className="text-sm font-semibold text-cuero hover:underline">Ver caja →</Link>
+        </div>
+        {rHoy ? (
+          <>
+            <p className="mt-2 font-display text-4xl font-semibold tabular-nums">{formatPrice(rHoy.totalEntradas)}</p>
+            <p className="text-sm text-carbon-500">
+              {rHoy.local.count} venta{rHoy.local.count === 1 ? "" : "s"} en persona · {rHoy.web.count} pedido{rHoy.web.count === 1 ? "" : "s"} web pagado{rHoy.web.count === 1 ? "" : "s"}
+              {rHoy.local.count > 0 && <> · ganancia en persona {formatPrice(rHoy.local.ganancia)}</>}
+            </p>
+            <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {medios.map((m) => (
+                <div key={m} className="rounded-md bg-crudo-100 p-3">
+                  <dt className="text-xs uppercase tracking-wide text-carbon-500">{METHOD_LABEL[m]}</dt>
+                  <dd className="mt-1 text-xl font-semibold tabular-nums">{formatPrice(rHoy.saldo[m])}</dd>
+                </div>
+              ))}
+            </dl>
+            {ventasHoy.length > 0 && (
+              <ul className="mt-4 divide-y divide-carbon/10 text-sm">
+                {ventasHoy.slice(0, 5).map((v) => (
+                  <li key={v.id} className="flex items-baseline justify-between gap-3 py-2">
+                    <span className="min-w-0 truncate">
+                      {v.items.map((i) => `${i.qty} × ${i.product_name}`).join(", ")}
+                      {v.customer && <span className="text-carbon-500"> · {v.customer}</span>}
+                    </span>
+                    <span className="shrink-0 font-semibold tabular-nums">
+                      {formatPrice(v.total)} <span className="font-normal text-carbon-500">{METHOD_LABEL[v.payment_method]}</span>
+                    </span>
+                  </li>
+                ))}
+                {ventasHoy.length > 5 && (
+                  <li className="py-2"><Link href="/admin/ventas-local" className="text-cuero hover:underline">Ver las {ventasHoy.length} ventas de hoy</Link></li>
+                )}
+              </ul>
+            )}
+            {rMes && (
+              <p className="mt-4 border-t border-carbon/10 pt-3 text-sm text-carbon-700">
+                En {mes.label.toLowerCase()}: entraron <strong className="tabular-nums">{formatPrice(rMes.totalEntradas)}</strong>, gastos{" "}
+                <strong className="tabular-nums">{formatPrice(rMes.totalGastos)}</strong>, quedan <strong className="tabular-nums">{formatPrice(rMes.saldoTotal)}</strong>.
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="mt-2 text-sm text-carbon-500">{FALTA_MIGRACION}</p>
+        )}
+      </section>
+
+      {pendientes.length > 0 && (
+        <section aria-labelledby="titulo-pendiente" className="rounded-lg border-2 border-suela/50 bg-white p-5">
+          <h2 id="titulo-pendiente" className="font-display text-2xl font-semibold">Para hacer</h2>
+          <ul className="mt-3 space-y-2">
+            {pendientes.map((p) => (
+              <li key={p.href}>
+                <Link href={p.href} className="flex min-h-11 items-center justify-between rounded-md bg-suela/10 px-3 py-2 font-medium hover:bg-suela/20">
+                  {p.text} <span aria-hidden="true">→</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <ToPack queue={queue} />
+
+      {(stock.sin.length > 0 || stock.bajo.length > 0) && (
+        <section aria-labelledby="titulo-stock" className="rounded-lg border border-carbon/10 bg-white p-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="titulo-stock" className="font-display text-2xl font-semibold">Stock</h2>
+            <Link href="/admin/productos" className="text-sm font-semibold text-cuero hover:underline">Ver productos →</Link>
+          </div>
+          {stock.sin.length > 0 && (
+            <StockList title={`Sin stock (${stock.sin.length})`} tone="text-punzo" items={stock.sin} />
+          )}
+          {stock.bajo.length > 0 && (
+            <StockList title={`Quedan pocos (${stock.bajo.length})`} tone="text-carbon-700" items={stock.bajo} />
+          )}
+        </section>
+      )}
+
+      {stats.recent_orders.length > 0 && (
+        <section aria-labelledby="titulo-web" className="rounded-lg border border-carbon/10 bg-white p-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="titulo-web" className="font-display text-2xl font-semibold">Últimos pedidos web</h2>
+            <Link href="/admin/pedidos" className="text-sm font-semibold text-cuero hover:underline">Ver todos →</Link>
+          </div>
+          <ul className="mt-3 divide-y divide-carbon/10 text-sm">
+            {stats.recent_orders.slice(0, 5).map((o) => (
+              <li key={o.id} className="flex items-baseline justify-between gap-3 py-2">
+                <Link href={`/admin/pedidos/${o.id}`} className="min-w-0 truncate hover:text-cuero">
+                  <span className="font-mono font-semibold text-cuero">{formatOrderNumber(o.number)}</span> {o.customer_name}
+                </Link>
+                <span className="shrink-0 tabular-nums">{formatPrice(o.total)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function StockList({ title, tone, items }: { title: string; tone: string; items: { productId: string; name: string; stock: number }[] }) {
+  return (
+    <div className="mt-3">
+      <h3 className={`text-sm font-semibold ${tone}`}>{title}</h3>
+      <ul className="mt-1 flex flex-wrap gap-2">
+        {items.slice(0, 12).map((i) => (
+          <li key={`${i.productId}-${i.name}`}>
+            <Link href={`/admin/productos/${i.productId}`} className="inline-flex min-h-9 items-center rounded-full border border-carbon/15 px-3 text-sm hover:border-cuero/50">
+              {i.name}
+              {i.stock > 0 && <span className="ml-1.5 text-carbon-500">· {i.stock}</span>}
+            </Link>
+          </li>
+        ))}
+        {items.length > 12 && <li className="self-center text-sm text-carbon-500">y {items.length - 12} más</li>}
+      </ul>
+    </div>
   );
 }
