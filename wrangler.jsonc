@@ -1,0 +1,31 @@
+// Cloudflare Workers (gratis): tienda y panel con el MISMO código, como en Netlify.
+//   - Tienda: el dominio propio (lafaustinaar.com), que se agrega en Cloudflare → Workers → Settings → Domains.
+//   - Panel: la dirección *.workers.dev de este Worker, que va en la variable ADMIN_HOST.
+//     Así /admin no existe en el dominio de la tienda (da "No encontrado").
+// Las claves (Supabase, SERVER_DB_KEY, Mercado Pago, MiCorreo) NO van acá: se cargan en
+// Cloudflare → Workers → la-faustina-2x0owd → Settings → Variables and Secrets (ver DEPLOY_CLOUDFLARE.md).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "la-faustina-2x0owd",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "la-faustina-2x0owd"
+    }
+  ],
+  "images": {
+    "binding": "IMAGES"
+  },
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true
+  }
+}
