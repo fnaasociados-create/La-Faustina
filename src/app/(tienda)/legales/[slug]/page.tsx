@@ -5,12 +5,13 @@ import { site } from "@/config/site";
 import type { StoreSettings } from "@/lib/types";
 import { mercadoPagoConfigured } from "@/lib/payments/mercadopago";
 import { HORAS_PARA_PAGAR } from "@/config/pagos";
+import { whatsappLink } from "@/lib/format";
 
 /**
- * Textos legales BASE. Deben ser revisados por un profesional y completados
- * con los datos comerciales reales antes de vender (marcados como PENDIENTE).
+ * Textos legales de la tienda (Ley 24.240, Código Civil y Comercial y Ley 25.326).
+ * Los datos de la empresa (razón social, CUIT, domicilio) salen de Configuración
+ * y solo se muestran si están cargados.
  */
-const PENDIENTE = (t: string) => <mark className="rounded bg-tierra px-1 text-cuero-800">[PENDIENTE: {t}]</mark>;
 
 const pages: Record<string, { title: string; body: (s: StoreSettings) => React.ReactNode }> = {
   terminos: {
@@ -43,30 +44,50 @@ const pages: Record<string, { title: string; body: (s: StoreSettings) => React.R
   },
   privacidad: {
     title: "Política de privacidad",
-    body: () => (
+    body: (s) => (
       <>
-        <p>Los datos que cargás al comprar (nombre, email, teléfono, DNI/CUIT y dirección) se usan exclusivamente para gestionar tu pedido, coordinar la entrega y comunicarnos con vos.</p>
-        <p>No vendemos ni cedemos tus datos a terceros, salvo a la empresa de transporte cuando corresponda para realizar el envío.</p>
-        <p>Podés solicitar el acceso, la rectificación o la supresión de tus datos en los términos de la Ley 25.326 de Protección de Datos Personales escribiéndonos a nuestros canales de contacto.</p>
-        <p>{PENDIENTE("revisión profesional del texto")}</p>
+        <h2>Quién guarda tus datos</h2>
+        <p>
+          {s.business_legal_name || site.name}, de Brandsen (Buenos Aires), es responsable de los datos que cargás en esta tienda.
+          {s.contact_email || s.contact_whatsapp ? <> Podés escribirnos a {[s.contact_email, s.contact_whatsapp && `WhatsApp ${s.contact_whatsapp}`].filter(Boolean).join(" o ")}.</> : null}
+        </p>
+        <h2>Qué datos pedimos y para qué</h2>
+        <p>Al comprar pedimos tu nombre, email, teléfono, dirección de entrega y, si querés, tu DNI o CUIT. Los usamos solo para registrar y preparar tu pedido, coordinar el pago y la entrega, atender cambios, garantías o reclamos, y comunicarnos con vos sobre esa compra.</p>
+        {/* Si se agrega el píxel de Meta u otra medición, actualizar este párrafo. */}
+        <p>El carrito se guarda en tu propio navegador hasta que confirmás el pedido. No usamos herramientas de publicidad ni de seguimiento en esta tienda.</p>
+        <h2>Con quién los compartimos</h2>
+        <p>No vendemos ni cedemos tus datos. Solo se los pasamos a la empresa de transporte cuando hay que hacer un envío.</p>
+        <p>La tienda funciona sobre servicios de alojamiento de terceros (Supabase y Cloudflare), que pueden guardar los datos en servidores fuera de Argentina. Al hacer un pedido, aceptás que tus datos se guarden ahí, solo para lo que explicamos arriba.</p>
+        <h2>Cuánto tiempo los guardamos</h2>
+        <p>Los guardamos mientras sean necesarios para tu pedido, la garantía y cualquier reclamo, y por los plazos que exija la ley.</p>
+        <h2>Tus derechos</h2>
+        <p>Según la Ley 25.326 de Protección de Datos Personales, podés pedirnos ver qué datos tuyos tenemos, corregirlos, actualizarlos o borrarlos, escribiéndonos por los canales de contacto. El acceso es gratis cada seis meses, salvo que tengas un motivo legítimo para pedirlo antes. Respondemos un pedido de acceso dentro de los 10 días corridos y uno de corrección o borrado dentro de los 5 días hábiles.</p>
+        <p>La AGENCIA DE ACCESO A LA INFORMACIÓN PÚBLICA, en su carácter de Órgano de Control de la Ley N° 25.326, tiene la atribución de atender las denuncias y reclamos que interpongan quienes resulten afectados en sus derechos por incumplimiento de las normas vigentes en materia de protección de datos personales.</p>
       </>
     ),
   },
   arrepentimiento: {
     title: "Botón de arrepentimiento",
-    body: (s) => (
-      <>
-        <p>Si compraste en {site.name}, podés revocar tu compra dentro de los <strong>10 días corridos</strong> contados desde que recibiste el producto, sin costo ni responsabilidad alguna (art. 34, Ley 24.240 y Resolución 424/2020).</p>
-        <h2>Cómo solicitarlo</h2>
-        <p>Envianos tu número de pedido, nombre y email por alguno de estos canales:</p>
-        <ul>
-          <li>Email: {s.contact_email || PENDIENTE("email de contacto")}</li>
-          <li>WhatsApp: {s.contact_whatsapp || PENDIENTE("WhatsApp de contacto")}</li>
-        </ul>
-        <p>Dentro de las 24 horas te enviaremos un código de identificación de tu solicitud.</p>
-        <p>{PENDIENTE("formulario en línea para registrar la solicitud — próxima versión")}</p>
-      </>
-    ),
+    body: (s) => {
+      const wa = whatsappLink(s.contact_whatsapp, "Hola, quiero arrepentirme de mi compra. Mi nombre es: ... Número de pedido (si lo tengo): ...");
+      const mail = s.contact_email
+        ? `mailto:${s.contact_email}?subject=${encodeURIComponent("Botón de arrepentimiento")}&body=${encodeURIComponent("Quiero revocar mi compra.\nNombre:\nNúmero de pedido (si lo tengo):\n")}`
+        : null;
+      return (
+        <>
+          <p>Si compraste en {site.name}, podés revocar tu compra dentro de los <strong>10 días corridos</strong> contados desde que recibiste el producto, sin dar motivos y sin costo (art. 34 de la Ley 24.240 y art. 1110 del Código Civil y Comercial).</p>
+          <h2>Cómo pedirlo</h2>
+          <p>No hace falta tener cuenta ni hacer ningún trámite previo. Mandanos un mensaje por cualquiera de estos medios con tu nombre y, si lo tenés, el número de pedido:</p>
+          <ul>
+            {wa && <li><a href={wa} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">Pedirlo por WhatsApp ({s.contact_whatsapp})</a></li>}
+            {mail && <li><a href={mail} className="underline underline-offset-4">Pedirlo por email ({s.contact_email})</a></li>}
+          </ul>
+          <p>Dentro de las 24 horas te respondemos por el mismo medio con un código que identifica tu pedido de arrepentimiento.</p>
+          <h2>Qué pasa después</h2>
+          <p>Coordinamos con vos cómo devolver el producto. Tiene que volver sin uso y en el mismo estado en que lo recibiste. Los gastos de devolución quedan a nuestro cargo y te devolvemos lo que pagaste, por el mismo medio de pago.</p>
+        </>
+      );
+    },
   },
 };
 
