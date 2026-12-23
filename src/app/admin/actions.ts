@@ -179,6 +179,12 @@ export async function createProductAction(_prev: ActionState, fd: FormData): Pro
     const variant = parseSimpleVariant(fd);
     const cost = parseCost(fd);
     const supplier = parseNewProductSupplier(fd, cost);
+    // Fotos sacadas en la misma pantalla (ya achicadas en el celular).
+    const photos = fd.getAll("photos").filter((f): f is File => f instanceof File && f.size > 0).slice(0, 6);
+    for (const f of photos) {
+      if (f.size > 5 * 1024 * 1024) invalid("Una de las fotos supera los 5 MB.");
+      await assertRealImage(f);
+    }
     const repo = await getAdminRepo();
     const created = await repo.createProduct(product);
     const variantId = await repo.createVariant(created.id, variant);
@@ -189,6 +195,7 @@ export async function createProductAction(_prev: ActionState, fd: FormData): Pro
       const offer = offerSchema.safeParse({ ...supplier.offer, supplier_id: supplierId, variant_id: variantId });
       if (offer.success) await repo.createOffer(offer.data);
     }
+    for (const f of photos) await repo.addImage(created.id, f, "");
   });
   if (id) redirect(`/admin/productos/${id}?creado=1`);
   return res;
@@ -207,6 +214,7 @@ export async function updateProductAction(id: string, _prev: ActionState, fd: Fo
       const vid = variantId || (await repo.createVariant(id, variant));
       if (variantId) await repo.updateVariant(variantId, variant);
       await repo.setVariantCost(vid, cost);
+      await repo.syncComboCompareAt([vid]);
     } else {
       await repo.updateProduct(id, product);
     }
@@ -297,6 +305,7 @@ export async function updateVariantAction(id: string, _prev: ActionState, fd: Fo
     const repo = await getAdminRepo();
     await repo.updateVariant(id, input);
     await repo.setVariantCost(id, cost);
+    await repo.syncComboCompareAt([id]);
   });
 }
 
@@ -320,7 +329,9 @@ export async function bulkStockAction(_prev: ActionState, fd: FormData): Promise
     });
     const changed = updates.filter((u) => u !== null);
     if (!changed.length) return "No había cambios para guardar.";
-    await (await getAdminRepo()).bulkUpdateStock(changed);
+    const repo = await getAdminRepo();
+    await repo.bulkUpdateStock(changed);
+    await repo.syncComboCompareAt(changed.map((u) => u.variant_id));
     return `Se actualizaron ${changed.length} variantes.`;
   });
 }
@@ -615,14 +626,18 @@ export async function setComboItemAction(comboVariantId: string, _prev: ActionSt
     if (!itemId) invalid("Elegí qué producto va en el combo.");
     const qty = Number(str(fd, "quantity") || 1);
     if (!Number.isInteger(qty) || qty < 1 || qty > 20) invalid("La cantidad va de 1 a 20.");
-    await (await getAdminRepo()).setComboItem(comboVariantId, itemId, qty);
-    return "Pieza guardada. El stock del combo se calcula solo.";
+    const repo = await getAdminRepo();
+    await repo.setComboItem(comboVariantId, itemId, qty);
+    await repo.syncComboCompareAt([comboVariantId]);
+    return "Pieza guardada. El stock y la suma tachada se calculan solos.";
   });
 }
 
-export async function removeComboItemAction(id: string): Promise<ActionState> {
+export async function removeComboItemAction(id: string, comboVariantId?: string): Promise<ActionState> {
   return run(async () => {
-    await (await getAdminRepo()).removeComboItem(id);
+    const repo = await getAdminRepo();
+    await repo.removeComboItem(id);
+    if (comboVariantId) await repo.syncComboCompareAt([comboVariantId]);
     return "Pieza quitada del combo.";
   });
 }

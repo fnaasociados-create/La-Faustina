@@ -54,6 +54,8 @@ export type ComboItem = {
   variant_name: string;
   /** Stock actual de la pieza. */
   stock: number;
+  /** Precio de venta de la pieza (para la suma tachada del combo). */
+  price: number;
 };
 
 /** Peso y medidas de un bulto (gramos y cm). */

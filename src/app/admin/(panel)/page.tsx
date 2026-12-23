@@ -6,6 +6,8 @@ import { formatOrderNumber, formatPrice } from "@/lib/format";
 import { FALTA_MIGRACION, METHOD_LABEL, alertasStock, diaAR, fechaLarga, mesDe, resumenCaja } from "@/lib/caja";
 import { CAJA_METHODS, type CajaData } from "@/lib/types";
 import { ToPack } from "@/components/admin/to-pack";
+import { plazoDePago } from "@/lib/order-steps";
+import { HORAS_PARA_PAGAR } from "@/config/pagos";
 
 /**
  * Inicio de hoy: lo que pasó hoy y lo que hay que hacer, pensado para el celular.
@@ -25,14 +27,22 @@ export default async function AdminHome() {
       throw err;
     }
   };
-  const [stats, settings, queue, products, cajaHoy, cajaMes] = await Promise.all([
+  const [stats, settings, queue, products, cajaHoy, cajaMes, impagos] = await Promise.all([
     repo.dashboard(),
     repo.getSettings(),
     repo.listFulfillmentQueue(),
     repo.listProducts(),
     cajaDe(hoy, hoy),
     cajaDe(mes.from, hoy),
+    repo.listOrders({ status: "nuevo", payment_status: "pendiente" }),
   ]);
+  // El pago por transferencia que vence primero (se cancela solo a las HORAS_PARA_PAGAR h).
+  const plazos = impagos
+    .filter((o) => o.payment_method === "transferencia")
+    .map((o) => plazoDePago(o, HORAS_PARA_PAGAR))
+    .filter((p) => p !== null)
+    .sort((a, b) => a.minutos - b.minutos);
+  const primero = plazos[0];
 
   const rHoy = cajaHoy ? resumenCaja(cajaHoy) : null;
   const rMes = cajaMes ? resumenCaja(cajaMes) : null;
@@ -51,10 +61,12 @@ export default async function AdminHome() {
     stats.orders_payment_pending > 0 && {
       href: "/admin/pedidos?vista=pago",
       text: `${stats.orders_payment_pending} pago${stats.orders_payment_pending === 1 ? "" : "s"} por transferencia para verificar`,
+      sub: primero ? `${stats.orders_payment_pending === 1 ? "Se cancela" : "El primero se cancela"} a las ${primero.vence} (${primero.texto.toLowerCase()})` : undefined,
+      urgente: primero?.urgente,
     },
     stats.orders_new > 0 && { href: "/admin/pedidos", text: `${stats.orders_new} pedido${stats.orders_new === 1 ? "" : "s"} web nuevo${stats.orders_new === 1 ? "" : "s"}` },
     missingTransfer && { href: "/admin/configuracion", text: "Faltan los datos de transferencia para los clientes" },
-  ].filter(Boolean) as { href: string; text: string }[];
+  ].filter(Boolean) as { href: string; text: string; sub?: string; urgente?: boolean }[];
 
   return (
     <div className="space-y-6">
@@ -132,8 +144,12 @@ export default async function AdminHome() {
           <ul className="mt-3 space-y-2">
             {pendientes.map((p) => (
               <li key={p.href}>
-                <Link href={p.href} className="flex min-h-11 items-center justify-between rounded-md bg-suela/10 px-3 py-2 font-medium hover:bg-suela/20">
-                  {p.text} <span aria-hidden="true">→</span>
+                <Link href={p.href} className="flex min-h-11 items-center justify-between gap-3 rounded-md bg-suela/10 px-3 py-2 font-medium hover:bg-suela/20">
+                  <span>
+                    {p.text}
+                    {p.sub && <span className={`block text-sm ${p.urgente ? "font-semibold text-punzo" : "font-normal text-carbon-700"}`}>{p.sub}</span>}
+                  </span>
+                  <span aria-hidden="true">→</span>
                 </Link>
               </li>
             ))}

@@ -1019,9 +1019,22 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
             product_name: d.products.find((p) => p.id === v.product_id)?.name ?? "",
             variant_name: v.name,
             stock: v.stock,
+            price: v.price,
           };
         }),
       ),
+
+    syncComboCompareAt: (variantIds) =>
+      write((d) => {
+        const ids = new Set(variantIds);
+        const combos = new Set((d.combo_items ?? []).filter((c) => ids.has(c.combo_variant_id) || ids.has(c.item_variant_id)).map((c) => c.combo_variant_id));
+        for (const id of combos) {
+          const combo = d.variants.find((x) => x.id === id);
+          if (!combo) continue;
+          const total = comboPieces(d, id).reduce((s, c) => s + c.quantity * (d.variants.find((x) => x.id === c.item_variant_id)?.price ?? 0), 0);
+          combo.compare_at_price = total > combo.price ? total : null;
+        }
+      }),
 
     setComboItem: (comboVariantId, itemVariantId, quantity) =>
       write((d) => {

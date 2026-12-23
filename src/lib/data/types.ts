@@ -152,6 +152,11 @@ export interface AdminRepository {
   /** Suma una pieza al combo (si ya estaba, cambia la cantidad). */
   setComboItem(comboVariantId: string, itemVariantId: string, quantity: number): Promise<void>;
   removeComboItem(id: string): Promise<void>;
+  /**
+   * Precio tachado de los combos: la suma de los precios de sus piezas.
+   * Recibe variantes que cambiaron (piezas o combos) y actualiza los combos afectados.
+   */
+  syncComboCompareAt(variantIds: string[]): Promise<void>;
 
   addImage(productId: string, file: File, alt: string): Promise<ProductImage>;
   deleteImage(id: string): Promise<void>;

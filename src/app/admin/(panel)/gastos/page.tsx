@@ -64,36 +64,21 @@ export default async function GastosPage({ searchParams }: Props) {
             <h2 className="font-display text-2xl font-semibold">Gastos del mes: {formatPrice(total)}</h2>
             <MesNav mes={mes} base="/admin/gastos" />
           </div>
-          <div className="overflow-x-auto rounded-lg border border-carbon/10 bg-white">
-            <table className="w-full min-w-[560px] text-sm">
-              <thead className="bg-crudo-200/60 text-left text-xs uppercase tracking-wide text-carbon-500">
-                <tr>
-                  <th className="px-4 py-3">Fecha</th>
-                  <th className="px-4 py-3">Detalle</th>
-                  <th className="px-4 py-3">Cómo se pagó</th>
-                  <th className="px-4 py-3 text-right">Monto</th>
-                  <th className="px-4 py-3"></th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-carbon/10">
-                {gastos.map((g) => (
-                  <tr key={g.id}>
-                    <td className="px-4 py-2.5">{formatDate(g.spent_on)}</td>
-                    <td className="px-4 py-2.5">
-                      {g.detail}
-                      {g.actor_email && <span className="block text-xs text-carbon-500">{g.actor_email}</span>}
-                    </td>
-                    <td className="px-4 py-2.5">{METHOD_LABEL[g.payment_method]}</td>
-                    <td className="px-4 py-2.5 text-right font-semibold tabular-nums">{formatPrice(g.amount)}</td>
-                    <td className="px-4 py-2.5 text-right">
-                      <ConfirmAction action={deleteGastoAction.bind(null, g.id)} label="Borrar" confirmLabel="¿Borrar?" className={btn.small} />
-                    </td>
-                  </tr>
-                ))}
-                {!gastos.length && <tr><td colSpan={5} className="px-4 py-8 text-center text-carbon-500">Sin gastos en {mes.label.toLowerCase()}.</td></tr>}
-              </tbody>
-            </table>
-          </div>
+          <ul className="divide-y divide-carbon/10 rounded-lg border border-carbon/10 bg-white">
+            {gastos.map((g) => (
+              <li key={g.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3">
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium">{g.detail}</span>
+                  <span className="text-xs text-carbon-500">
+                    {formatDate(g.spent_on)} · {METHOD_LABEL[g.payment_method]}{g.actor_email ? ` · ${g.actor_email}` : ""}
+                  </span>
+                </span>
+                <span className="font-semibold tabular-nums">{formatPrice(g.amount)}</span>
+                <ConfirmAction action={deleteGastoAction.bind(null, g.id)} label="Borrar" confirmLabel="¿Borrar?" className={btn.small} />
+              </li>
+            ))}
+            {!gastos.length && <li className="px-4 py-8 text-center text-sm text-carbon-500">Sin gastos en {mes.label.toLowerCase()}.</li>}
+          </ul>
         </>
       )}
     </>

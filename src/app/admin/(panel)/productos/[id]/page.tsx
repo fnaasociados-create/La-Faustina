@@ -11,8 +11,7 @@ import { PageHeader } from "@/components/admin/page-header";
 import { ProductForm } from "@/components/admin/product-form";
 import { ProductSuppliers } from "@/components/admin/product-suppliers";
 import { ComboPieces } from "@/components/admin/combo-pieces";
-import { variantGroups } from "@/lib/admin-options";
-import type { VariantGroup } from "@/components/admin/offer-fields";
+import { pickerOptions, type PickerOption } from "@/lib/admin-options";
 import type { ComboItem } from "@/lib/types";
 import { VariantFields } from "@/components/admin/variant-fields";
 import { ActionForm, ConfirmAction, SubmitButton } from "@/components/admin/action-form";
@@ -39,10 +38,10 @@ export default async function EditarProductoPage({ params, searchParams }: PageP
   const compras = await repo.listCompras().catch(() => []);
   // Combos: solo productos sin talles. Un combo no puede llevarse a sí mismo.
   const single = simple ? product.variants[0] : undefined;
-  const [comboItems, comboGroups]: [ComboItem[], VariantGroup[]] = single
+  const [comboItems, comboOptions]: [ComboItem[], PickerOption[]] = single
     ? await Promise.all([
         repo.listComboItems(single.id),
-        variantGroups(repo).then((gs) => gs.filter((g) => !g.variants.some((v) => v.id === single.id))),
+        repo.listProducts().then((ps) => pickerOptions(ps).filter((o) => o.id !== single.id)),
       ])
     : [[], []];
   const isCombo = comboItems.length > 0;
@@ -83,7 +82,7 @@ export default async function EditarProductoPage({ params, searchParams }: PageP
         }
       />
       {sp.creado && (
-        <p className="mb-4 rounded-md bg-campo/10 px-3 py-2 text-sm text-campo">✓ Producto creado. Sumale las fotos acá abajo (podés sacarlas con el celular).</p>
+        <p className="mb-4 rounded-md bg-campo/10 px-3 py-2 text-sm text-campo">Producto creado. Si querés, sumale más fotos acá abajo.</p>
       )}
 
       <div className="space-y-6">
@@ -106,7 +105,7 @@ export default async function EditarProductoPage({ params, searchParams }: PageP
 
         <ProductSuppliers variants={product.variants} offers={offers} suppliers={suppliers} costs={costs} compras={compras} />
 
-        {single && <ComboPieces comboVariantId={single.id} items={comboItems} groups={comboGroups} />}
+        {single && <ComboPieces comboVariantId={single.id} items={comboItems} options={comboOptions} price={single.price} />}
 
         {simple && !isCombo ? (
           <details className="rounded-lg border border-carbon/10 bg-white p-5">

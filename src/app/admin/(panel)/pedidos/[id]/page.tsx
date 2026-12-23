@@ -13,7 +13,9 @@ import { ActionForm, SubmitButton } from "@/components/admin/action-form";
 import { PaymentBadge, StatusBadge } from "@/components/admin/order-badges";
 import { btn, field, label } from "@/components/ui/styles";
 import { whatsappLink } from "@/lib/format";
-import { nextStep } from "@/lib/order-steps";
+import { nextStep, plazoDePago } from "@/lib/order-steps";
+import { HORAS_PARA_PAGAR } from "@/config/pagos";
+import { ArmarConTildes } from "@/components/admin/armar-con-tildes";
 
 export const metadata = { title: "Pedido" };
 
@@ -27,6 +29,7 @@ export default async function PedidoAdminPage({ params }: PageProps<"/admin/pedi
   const cancelled = order.status === "cancelado";
   const wa = order.customer_phone.replace(/\D/g, "");
   const step = nextStep(order);
+  const plazo = plazoDePago(order, HORAS_PARA_PAGAR);
   const first = order.customer_name.split(" ")[0];
   const waMsg = (text: string) => whatsappLink(order.customer_phone, text);
 
@@ -45,13 +48,18 @@ export default async function PedidoAdminPage({ params }: PageProps<"/admin/pedi
         {step === "pagar-transferencia" && (
           <>
             <h2 className="mt-1 text-xl font-semibold">Verificar la transferencia de {formatPrice(order.total)}</h2>
+            {plazo && (
+              <p className={`mt-1 text-sm font-semibold ${plazo.urgente ? "text-punzo" : "text-cuero"}`}>
+                {plazo.texto}: si no se confirma antes de las {plazo.vence}, el pedido se cancela solo.
+              </p>
+            )}
             <p className="mt-1 text-sm text-carbon-700">Cuando te llegue el comprobante por WhatsApp y veas la plata acreditada en la cuenta, tocá el botón. {order.shipping_method === "correo" && "El envío se carga solo en MiCorreo."}</p>
             <div className="mt-3 flex flex-wrap gap-2">
               <ActionForm action={paymentStatusAction.bind(null, order.id)}>
                 <input type="hidden" name="payment_status" value="pagado" />
                 <input type="hidden" name="confirm_paid" value="on" />
                 <input type="hidden" name="note" value="Transferencia verificada" />
-                <SubmitButton>✓ Me llegó la transferencia</SubmitButton>
+                <SubmitButton>Me llegó la transferencia</SubmitButton>
               </ActionForm>
               {waMsg(`Hola ${first}! Te escribimos de La Faustina por tu pedido ${formatOrderNumber(order.number)}. ¿Nos mandás el comprobante de la transferencia? Gracias!`) && (
                 <a href={waMsg(`Hola ${first}! Te escribimos de La Faustina por tu pedido ${formatOrderNumber(order.number)}. ¿Nos mandás el comprobante de la transferencia? Gracias!`)!} target="_blank" rel="noopener" className={btn.secondary}>Pedirle el comprobante ↗</a>
@@ -62,17 +70,22 @@ export default async function PedidoAdminPage({ params }: PageProps<"/admin/pedi
         {step === "pagar-mp" && (
           <>
             <h2 className="mt-1 text-xl font-semibold">Esperando el pago con Mercado Pago</h2>
+            {plazo && <p className="mt-1 text-sm text-carbon-700">{plazo.texto}: sin pago, se cancela solo a las {plazo.vence}.</p>}
             <p className="mt-1 text-sm text-carbon-700">Se marca como pagado solo cuando Mercado Pago lo aprueba. No hace falta hacer nada.</p>
           </>
         )}
         {step === "armar" && (
           <>
             <h2 className="mt-1 text-xl font-semibold">Hay que armarlo</h2>
-            <p className="mt-1 text-sm text-carbon-700">Está pagado. Imprimí la hoja de armado y armalo en el puesto de armado.</p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Link href="/admin/deposito/armar" className={btn.primary}>Ir a armar</Link>
-              <Link href={`/admin/deposito/etiquetas?ids=${order.id}`} className={btn.secondary}>{order.label_printed_at ? "Reimprimir hoja" : "Imprimir hoja de armado"}</Link>
-            </div>
+            <p className="mt-1 text-sm text-carbon-700">Está pagado. Tildá cada producto a medida que lo ponés en la caja.</p>
+            <ArmarConTildes
+              orderId={order.id}
+              items={order.items.map((i) => ({ id: i.id, qty: i.quantity, name: i.variant_name && i.variant_name !== "Único" ? `${i.product_name} · ${i.variant_name}` : i.product_name }))}
+            />
+            <p className="mt-3 text-xs text-carbon-500">
+              ¿Usan escáner? También pueden armarlo en el <Link href="/admin/deposito/armar" className="text-cuero underline">puesto de armado</Link>
+              {" "}o <Link href={`/admin/deposito/etiquetas?ids=${order.id}`} className="text-cuero underline">{order.label_printed_at ? "reimprimir la hoja" : "imprimir la hoja de armado"}</Link>.
+            </p>
           </>
         )}
         {step === "despachar" && (
@@ -104,7 +117,7 @@ export default async function PedidoAdminPage({ params }: PageProps<"/admin/pedi
               )}
               <ActionForm action={orderStatusAction.bind(null, order.id)}>
                 <input type="hidden" name="status" value="entregado" />
-                <SubmitButton>✓ Ya lo recibió</SubmitButton>
+                <SubmitButton>Ya lo recibió</SubmitButton>
               </ActionForm>
             </div>
           </>
@@ -206,7 +219,7 @@ export default async function PedidoAdminPage({ params }: PageProps<"/admin/pedi
             </ul>
             <Link href={`/admin/deposito/etiquetas?ids=${order.id}`} className="text-sm text-cuero hover:underline">{order.label_printed_at ? "Reimprimir etiqueta" : "Imprimir etiqueta"}</Link>
             {!order.packed_at && order.payment_status === "pagado" && order.status !== "cancelado" && (
-              <p className="mt-3 text-xs text-carbon-500">Para despachar, primero armalo en el <Link href="/admin/deposito/armar" className="text-cuero underline">puesto de armado</Link>.</p>
+              <p className="mt-3 text-xs text-carbon-500">Para despacharlo, primero marcalo como armado arriba.</p>
             )}
           </section>
 

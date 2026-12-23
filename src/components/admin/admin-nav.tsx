@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { Boxes, Home, Settings, ShoppingBag, Truck, Wallet } from "lucide-react";
 
 /**
- * Menú corto: 6 secciones. Cada sección agrupa sus páginas en pestañas
+ * Menú corto: 6 secciones (5 abajo en el celular). Cada sección agrupa sus páginas en pestañas
  * (ver SectionTabs), así no hay que ir saltando por un menú largo.
  */
 export const SECTIONS = [
@@ -30,14 +30,11 @@ export const SECTIONS = [
     ],
   },
   {
-    href: "/admin/vitrina",
+    href: "/admin/productos",
     label: "Productos",
     tabs: [
-      { href: "/admin/vitrina", label: "Vitrina" },
-      { href: "/admin/productos", label: "Lista y edición" },
-      { href: "/admin/comparar", label: "Comparar precios" },
-      { href: "/admin/movimientos", label: "Movimientos de stock" },
-      { href: "/admin/categorias", label: "Categorías" },
+      { href: "/admin/productos", label: "Productos" },
+      { href: "/admin/comparar", label: "Comparar proveedores" },
     ],
   },
   {
@@ -48,7 +45,15 @@ export const SECTIONS = [
       { href: "/admin/proveedores", label: "Proveedores" },
     ],
   },
-  { href: "/admin/configuracion", label: "Configuración", tabs: [] },
+  {
+    href: "/admin/configuracion",
+    label: "Configuración",
+    tabs: [
+      { href: "/admin/configuracion", label: "Tienda" },
+      { href: "/admin/categorias", label: "Categorías" },
+      { href: "/admin/movimientos", label: "Movimientos de stock" },
+    ],
+  },
 ];
 
 const under = (pathname: string, href: string) => pathname === href || pathname.startsWith(`${href}/`);
@@ -106,7 +111,7 @@ const ICON: Record<string, typeof Home> = {
   "/admin": Home,
   "/admin/ventas-local": ShoppingBag,
   "/admin/caja": Wallet,
-  "/admin/vitrina": Boxes,
+  "/admin/productos": Boxes,
   "/admin/mis-compras": Truck,
   "/admin/configuracion": Settings,
 };
