@@ -52,6 +52,7 @@ import { assertPaymentChange, assertStatusChange } from "@/lib/orders";
 import { normalizeSearch, slugify } from "@/lib/format";
 import { variantBarcode } from "@/lib/packing";
 import { seedCategories, seedOffers, seedProducts, seedSuppliers, seedVariants } from "./seed";
+import { HORAS_PARA_PAGAR } from "@/config/pagos";
 
 type DemoData = {
   version: 1;
@@ -364,7 +365,7 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
   const isCombo = (d: DemoData, variantId: string) => (d.combo_items ?? []).some((c) => c.combo_variant_id === variantId);
 
   const UNPAID_LIMIT = 3;
-  const EXPIRE_HOURS = 48;
+  const EXPIRE_HOURS = HORAS_PARA_PAGAR;
   const digits = (x: string) => x.replace(/\D/g, "");
 
   /** Cancela pedidos impagos vencidos (misma regla que cancel_expired_orders en SQL). */

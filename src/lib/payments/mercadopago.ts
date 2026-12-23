@@ -3,6 +3,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { site } from "@/config/site";
 import { formatOrderNumber } from "@/lib/format";
 import type { ServerOrder } from "@/lib/types";
+import { HORAS_PARA_PAGAR } from "@/config/pagos";
 
 /**
  * Mercado Pago · Checkout Pro (API REST oficial, sin SDK).
@@ -79,9 +80,9 @@ export async function createPreference(order: ServerOrder, opts: { idempotencyKe
       payment_methods: { excluded_payment_types: [{ id: "ticket" }, { id: "atm" }] },
       statement_descriptor: site.name.toUpperCase().slice(0, 22),
       metadata: { order_number: formatOrderNumber(order.number) },
-      // Los pedidos impagos se cancelan a las 48 h: el link vence antes.
+      // Los pedidos impagos se cancelan a las HORAS_PARA_PAGAR h: el link vence 15 minutos antes.
       expires: true,
-      expiration_date_to: new Date(Date.now() + 47 * 3600_000).toISOString(),
+      expiration_date_to: new Date(Date.now() + HORAS_PARA_PAGAR * 3600_000 - 15 * 60_000).toISOString(),
     }),
   });
   return pref.init_point;
