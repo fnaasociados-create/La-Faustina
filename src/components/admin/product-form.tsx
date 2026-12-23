@@ -23,6 +23,7 @@ export function ProductForm({
   withPrice = true,
   isCombo = false,
   extra,
+  photos,
   submitText,
 }: {
   action: (prev: ActionState, fd: FormData) => Promise<ActionState>;
@@ -37,12 +38,15 @@ export function ProductForm({
   isCombo?: boolean;
   /** Campos extra antes del botón (ej.: el proveedor al crear un producto). */
   extra?: ReactNode;
+  /** Fotos dentro del formulario (al crear un producto). */
+  photos?: ReactNode;
   submitText: string;
 }) {
   return (
     <ActionForm action={action} className="space-y-4">
       {variant && <input type="hidden" name="variant_id" value={variant.id} />}
       {variant && <input type="hidden" name="variant_name" value={variant.name} />}
+      {photos}
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="sm:col-span-2">
           <label htmlFor="name" className={label}>Nombre *</label>
@@ -85,9 +89,9 @@ export function ProductForm({
       </div>
 
       <details className="rounded-md border border-carbon/10 p-3">
-        <summary className="cursor-pointer text-sm text-carbon-700">Más opciones (precio tachado, peso para el envío, URL)</summary>
+        <summary className="cursor-pointer text-sm text-carbon-700">{isCombo ? "Más opciones (peso para el envío, URL)" : "Más opciones (precio tachado, peso para el envío, URL)"}</summary>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          {withPrice && (
+          {withPrice && !isCombo && (
             <div className="sm:col-span-2">
               <label htmlFor="compare_at_price" className={label}>Precio anterior $ (se muestra tachado, para ofertas)</label>
               <input id="compare_at_price" name="compare_at_price" inputMode="decimal" defaultValue={centsToInput(variant?.compare_at_price)} placeholder="Opcional" className={field} />

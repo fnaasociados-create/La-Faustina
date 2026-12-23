@@ -14,7 +14,7 @@ export const metadata = { title: "Compras" };
 
 const STATUS = {
   armando: { label: "Armando", tone: "bg-crudo-200 text-carbon-700" },
-  comprado: { label: "Pedido hecho", tone: "bg-amber-100 text-amber-900" },
+  comprado: { label: "Pedido hecho", tone: "bg-alazan/15 text-cuero" },
   recibido: { label: "Llegó", tone: "bg-campo/15 text-campo" },
 } as const;
 

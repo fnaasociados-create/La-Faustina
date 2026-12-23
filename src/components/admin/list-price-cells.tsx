@@ -6,7 +6,7 @@ import { centsToInput, formatPrice, parsePriceToCents } from "@/lib/format";
 const pctTxt = (n: number) => String(Math.round(n * 10) / 10).replace(".", ",");
 
 /**
- * Celdas de la lista de productos: % de ganancia, precio y ganancia en $.
+ * Campos de la lista de productos: % de ganancia, precio y ganancia en $.
  * Si cambiás el %, se recalcula el precio; si cambiás el precio, el %.
  * Se guarda con el botón "Guardar precios y stock".
  */
@@ -15,11 +15,12 @@ export function ListPriceCells({ variantId, name, price, cost }: { variantId: st
   const [pct, setPct] = useState(cost ? pctTxt(((price - cost) / cost) * 100) : "");
   const pr = parsePriceToCents(priceTxt);
   const gain = pr !== null && cost !== null ? pr - cost : null;
-  const input = "h-9 rounded-md border border-carbon/15 bg-white px-2 text-sm tabular-nums";
+  const input = "h-10 rounded-[2px] border border-carbon/20 bg-white px-2 text-sm tabular-nums";
 
   return (
     <>
-      <td className="px-4 py-2">
+      <div>
+        <span className="block text-[11px] uppercase tracking-wide text-carbon-500">Ganancia</span>
         {cost ? (
           <span className="flex items-center gap-1">
             <input
@@ -36,10 +37,11 @@ export function ListPriceCells({ variantId, name, price, cost }: { variantId: st
             <span className="text-xs text-carbon-500">%</span>
           </span>
         ) : (
-          <span className="text-xs text-carbon-500" title="Cargá el costo en el producto para usar el %">—</span>
+          <span className="flex h-10 items-center text-xs text-carbon-500" title="Cargá el costo en el producto para usar el %">—</span>
         )}
-      </td>
-      <td className="px-4 py-2">
+      </div>
+      <div>
+        <span className="block text-[11px] uppercase tracking-wide text-carbon-500">Precio $</span>
         <input
           name={`price_${variantId}`}
           value={priceTxt}
@@ -52,10 +54,13 @@ export function ListPriceCells({ variantId, name, price, cost }: { variantId: st
           aria-label={`Precio de ${name}`}
           className={`${input} w-28`}
         />
-      </td>
-      <td className="whitespace-nowrap px-4 py-2 tabular-nums">
-        {gain !== null ? <span className={gain < 0 ? "text-punzo" : "text-campo"}>{formatPrice(gain)}</span> : "—"}
-      </td>
+      </div>
+      <div>
+        <span className="block text-[11px] uppercase tracking-wide text-carbon-500">Ganás</span>
+        <span className="flex h-10 items-center whitespace-nowrap text-sm tabular-nums">
+          {gain !== null ? <span className={gain < 0 ? "text-punzo" : "text-campo"}>{formatPrice(gain)}</span> : "—"}
+        </span>
+      </div>
     </>
   );
 }

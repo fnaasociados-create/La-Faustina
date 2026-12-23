@@ -54,6 +54,8 @@ import { searchTerms, slugify } from "@/lib/format";
 import { ALLOWED_IMAGE_TYPES } from "@/lib/data/demo/repo";
 import { variantBarcode } from "@/lib/packing";
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const BUCKET = "product-images";
 
 const PRODUCT_FIELDS = "id,slug,name,description,category_id,active,featured,is_demo,created_at,updated_at";
@@ -492,20 +494,44 @@ export async function createSupabaseRepos(): Promise<{ store: StoreRepository; a
     async listComboItems(comboVariantId) {
       const res = await sb
         .from("combo_items")
-        .select("id, combo_variant_id, item_variant_id, quantity, item:product_variants!combo_items_item_variant_id_fkey(name, stock, product:products(name))")
+        .select("id, combo_variant_id, item_variant_id, quantity, item:product_variants!combo_items_item_variant_id_fkey(name, stock, price, product:products(name))")
         .eq("combo_variant_id", comboVariantId)
         .order("created_at");
       // Si todavía no se corrió la migración de combos, el panel sigue andando sin combos.
       if (res.error?.code === "42P01" || res.error?.code === "PGRST205") return [];
       const rows = check(res) as unknown as (Omit<ComboItem, "product_name" | "variant_name" | "stock"> & {
-        item: { name: string; stock: number; product: { name: string } | null } | null;
+        item: { name: string; stock: number; price: number; product: { name: string } | null } | null;
       })[];
       return rows.map(({ item, ...r }) => ({
         ...r,
         product_name: item?.product?.name ?? "",
         variant_name: item?.name ?? "",
         stock: item?.stock ?? 0,
+        price: item?.price ?? 0,
       }));
+    },
+    async syncComboCompareAt(variantIds) {
+      const ids = [...new Set(variantIds)].filter((id) => UUID_RE.test(id));
+      if (!ids.length) return;
+      const list = ids.join(",");
+      const found = await sb.from("combo_items").select("combo_variant_id").or(`combo_variant_id.in.(${list}),item_variant_id.in.(${list})`);
+      // Sin la migración de combos no hay nada que sincronizar.
+      if (found.error?.code === "42P01" || found.error?.code === "PGRST205") return;
+      const combos = [...new Set((check(found) as { combo_variant_id: string }[]).map((r) => r.combo_variant_id))];
+      if (!combos.length) return;
+      const [pieces, own] = await Promise.all([
+        sb.from("combo_items").select("combo_variant_id, quantity, item:product_variants!combo_items_item_variant_id_fkey(price)").in("combo_variant_id", combos),
+        sb.from("product_variants").select("id, price, compare_at_price").in("id", combos),
+      ]);
+      const sum = new Map<string, number>();
+      for (const r of check(pieces) as unknown as { combo_variant_id: string; quantity: number; item: { price: number } | null }[]) {
+        sum.set(r.combo_variant_id, (sum.get(r.combo_variant_id) ?? 0) + r.quantity * (r.item?.price ?? 0));
+      }
+      for (const v of check(own) as { id: string; price: number; compare_at_price: number | null }[]) {
+        const total = sum.get(v.id) ?? 0;
+        const next = total > v.price ? total : null;
+        if (next !== v.compare_at_price) check(await sb.from("product_variants").update({ compare_at_price: next }).eq("id", v.id));
+      }
     },
     async setComboItem(comboVariantId, itemVariantId, quantity) {
       check(

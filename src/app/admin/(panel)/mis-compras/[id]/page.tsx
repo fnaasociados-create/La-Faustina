@@ -109,7 +109,7 @@ export default async function CompraPage({ params }: PageProps<"/admin/mis-compr
             Cuando lo tengan y esté todo bien: se suma al stock lo que se pidió y el costo de cada producto queda con sus extras y su parte del envío (el precio de venta no cambia).
             {sinVincular > 0 && <strong className="text-punzo"> Ojo: {sinVincular} producto{sinVincular === 1 ? "" : "s"} sin conectar no se va{sinVincular === 1 ? "" : "n"} a sumar.</strong>}
           </p>
-          <ConfirmAction action={receiveCompraAction.bind(null, compra.id)} label="📦 Llegó el pedido: sumar al stock" confirmLabel="¿Confirmás que llegó todo? Se suma al stock" className={btn.primary} />
+          <ConfirmAction action={receiveCompraAction.bind(null, compra.id)} label="Llegó el pedido: sumar al stock" confirmLabel="¿Confirmás que llegó todo? Se suma al stock" className={btn.primary} />
         </section>
       )}
 

@@ -19,7 +19,7 @@ function toBlob(canvas: HTMLCanvasElement, type: string, quality: number) {
  * generar WebP: en ese caso la guarda como JPG. El tipo del archivo final sale
  * siempre de lo que realmente generó el navegador.
  */
-async function compress(file: File): Promise<File> {
+export async function compress(file: File): Promise<File> {
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file);
@@ -78,7 +78,7 @@ export function ImageUploader({ action }: { action: (prev: ActionState, fd: Form
     <form ref={formRef} onSubmit={(e) => e.preventDefault()} className="space-y-2">
       <div className="flex flex-wrap gap-2">
         <label className={`${btn.primary} cursor-pointer ${working ? "pointer-events-none opacity-60" : ""}`}>
-          {busy ? "Preparando…" : pending ? "Subiendo…" : "📷 Sacar foto"}
+          {busy ? "Preparando…" : pending ? "Subiendo…" : "Sacar foto"}
           <input
             type="file"
             accept="image/*"

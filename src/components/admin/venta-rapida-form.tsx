@@ -1,15 +1,27 @@
 "use client";
 
-import { startTransition, useActionState, useMemo, useState } from "react";
+import { startTransition, useActionState, useState, useSyncExternalStore } from "react";
 import { createVentaLocalAction } from "@/app/admin/actions";
 import { Feedback } from "@/components/admin/action-form";
 import { btn, field, label } from "@/components/ui/styles";
 import { centsToInput, formatPrice, parsePriceToCents } from "@/lib/format";
 import { CHANNEL_LABEL, METHOD_LABEL, totalVenta } from "@/lib/caja";
 import { CAJA_METHODS, VENTA_CHANNELS, type CajaMethod, type VentaChannel } from "@/lib/types";
+import { ProductPicker, type PickerItem } from "./product-picker";
 
-export type VentaOption = { id: string; label: string; price: number; stock: number; cost: number | null };
-export type VentaGroup = { category: string; options: VentaOption[] };
+export type VentaOption = PickerItem & { cost: number | null };
+
+/** El último medio de cobro se recuerda en este celular. */
+const ULTIMO_COBRO = "lf-ultimo-cobro";
+const noSubscribe = () => () => {};
+function leerUltimoCobro(): CajaMethod | "" {
+  try {
+    const v = localStorage.getItem(ULTIMO_COBRO);
+    return v && (CAJA_METHODS as readonly string[]).includes(v) ? (v as CajaMethod) : "";
+  } catch {
+    return "";
+  }
+}
 
 type Linea = { key: number; variantId: string; qty: string; price: string; gift: boolean };
 
@@ -21,26 +33,28 @@ const nuevaClave = () => (typeof crypto !== "undefined" && "randomUUID" in crypt
  */
 export type ClienteConocido = { name: string; phone: string };
 
-export function VentaRapidaForm({ groups, today, clientes = [] }: { groups: VentaGroup[]; today: string; clientes?: ClienteConocido[] }) {
+export function VentaRapidaForm({ options, today, clientes = [] }: { options: VentaOption[]; today: string; clientes?: ClienteConocido[] }) {
   const [state, formAction, pending] = useActionState(createVentaLocalAction, {});
   // Cada venta guardada arma un formulario nuevo (limpio y con clave nueva).
   const [okAt, setOkAt] = useState<number | undefined>();
   if (state.ok && state.at !== okAt) setOkAt(state.at);
   return (
     <div>
-      <VentaFields key={okAt ?? 0} groups={groups} today={today} clientes={clientes} pending={pending} submit={(fd) => startTransition(() => formAction(fd))} />
+      <VentaFields key={okAt ?? 0} all={options} today={today} clientes={clientes} pending={pending} submit={(fd) => startTransition(() => formAction(fd))} />
       <Feedback state={state} />
     </div>
   );
 }
 
-function VentaFields({ groups, today, clientes, pending, submit }: { groups: VentaGroup[]; today: string; clientes: ClienteConocido[]; pending: boolean; submit: (fd: FormData) => void }) {
-  const all = useMemo(() => groups.flatMap((g) => g.options), [groups]);
+function VentaFields({ all, today, clientes, pending, submit }: { all: VentaOption[]; today: string; clientes: ClienteConocido[]; pending: boolean; submit: (fd: FormData) => void }) {
   const [clave] = useState(nuevaClave);
   const [seq, setSeq] = useState(1);
   const [lineas, setLineas] = useState<Linea[]>([{ key: 0, variantId: "", qty: "1", price: "", gift: false }]);
   const [channel, setChannel] = useState<VentaChannel>("local");
-  const [method, setMethod] = useState<CajaMethod | "">("");
+  const [chosen, setMethod] = useState<CajaMethod | "">("");
+  // Si todavía no eligieron, arranca con el último medio de cobro usado en este celular.
+  const last = useSyncExternalStore(noSubscribe, leerUltimoCobro, () => "");
+  const method = chosen || last;
   const [date, setDate] = useState(today);
   const [customer, setCustomer] = useState("");
   const [phone, setPhone] = useState("");
@@ -66,6 +80,7 @@ function VentaFields({ groups, today, clientes, pending, submit }: { groups: Ven
       className="space-y-5 rounded-lg border border-carbon/10 bg-white p-4 sm:p-5"
       onSubmit={(e) => {
         e.preventDefault();
+        if (method) localStorage.setItem(ULTIMO_COBRO, method);
         submit(new FormData(e.currentTarget));
       }}
     >
@@ -83,26 +98,15 @@ function VentaFields({ groups, today, clientes, pending, submit }: { groups: Ven
             <div key={l.key} className="grid gap-2 rounded-md border border-carbon/10 p-3 sm:grid-cols-[1fr_5.5rem_8rem_auto] sm:items-end">
               <div>
                 <label className={label} htmlFor={`prod-${l.key}`}>Producto {n + 1}</label>
-                <select
+                <ProductPicker
                   id={`prod-${l.key}`}
+                  options={all}
                   value={l.variantId}
-                  onChange={(e) => {
-                    const sel = all.find((x) => x.id === e.target.value);
-                    set(l.key, { variantId: e.target.value, price: sel ? centsToInput(sel.price) : "" });
+                  onChange={(id) => {
+                    const sel = all.find((x) => x.id === id);
+                    set(l.key, { variantId: id, price: sel ? centsToInput(sel.price) : "" });
                   }}
-                  className={field}
-                >
-                  <option value="">Elegí el producto…</option>
-                  {groups.map((g) => (
-                    <optgroup key={g.category} label={g.category}>
-                      {g.options.map((op) => (
-                        <option key={op.id} value={op.id}>
-                          {op.label} — {formatPrice(op.price)} · hay {op.stock}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
+                />
               </div>
               <div>
                 <label className={label} htmlFor={`qty-${l.key}`}>Cantidad</label>

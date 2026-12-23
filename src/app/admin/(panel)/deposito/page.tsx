@@ -20,7 +20,7 @@ export default async function DepositoPage() {
     <>
       <PageHeader
         title="Depósito"
-        description="Llegás, imprimís las etiquetas del Correo y las hojas de armado, armás escaneando y despachás."
+        description="Pedidos pagados para armar y despachar. Se arman tildando cada producto desde el pedido, o con escáner."
         actions={
           <div className="flex flex-wrap gap-2">
             <Link href="/admin/deposito/armar" className={btn.primary}>Puesto de armado</Link>
@@ -52,30 +52,31 @@ export default async function DepositoPage() {
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-lg border border-carbon/10 bg-white">
-        <table className="w-full min-w-[720px] text-sm">
-          <thead className="bg-crudo-200/60 text-left text-xs uppercase tracking-wide text-carbon-500">
-            <tr><th className="px-4 py-3">Pedido</th><th className="px-4 py-3">Pagado</th><th className="px-4 py-3">Cliente</th><th className="px-4 py-3">Entrega</th><th className="px-4 py-3">Etapa</th><th className="px-4 py-3" /></tr>
-          </thead>
-          <tbody className="divide-y divide-carbon/10">
-            {queue.map((o) => (
-              <tr key={o.id}>
-                <td className="px-4 py-3 font-mono font-semibold"><Link href={`/admin/pedidos/${o.id}`} className="text-cuero hover:underline">{formatOrderNumber(o.number)}</Link></td>
-                <td className="px-4 py-3 text-carbon-500">{formatDateTime(o.updated_at)}</td>
-                <td className="px-4 py-3">{o.customer_name}</td>
-                <td className="px-4 py-3"><span className="font-medium">{destination(o)}</span>{o.shipping_method !== "retiro" && <span className="block text-xs text-carbon-500">{SHIPPING_LABEL[o.shipping_method]}{o.shipping_method === "correo" ? (o.shipping_imported_at ? " · en MiCorreo" : " · cargar a mano") : ""}</span>}</td>
-                <td className="px-4 py-3">
-                  {o.packed_at ? <Badge tone="ok">Armado · falta despachar</Badge> : o.label_printed_at ? <Badge tone="warn">Hoja impresa · armar</Badge> : <Badge tone="dark">Imprimir hoja</Badge>}
-                </td>
-                <td className="px-4 py-3 text-right">
-                  <Link href={`/admin/deposito/etiquetas?ids=${o.id}`} className="text-xs text-cuero hover:underline">{o.label_printed_at ? "Reimprimir" : "Imprimir"}</Link>
-                </td>
-              </tr>
-            ))}
-            {!queue.length && <tr><td colSpan={6} className="px-4 py-10 text-center text-carbon-500">No hay pedidos pagados pendientes. Cuando marques un pedido como pagado, aparece acá.</td></tr>}
-          </tbody>
-        </table>
-      </div>
+      <ul className="space-y-2">
+        {queue.map((o) => (
+          <li key={o.id} className="rounded-lg border border-carbon/10 bg-white p-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+              <Link href={`/admin/pedidos/${o.id}`} className="font-mono font-semibold text-cuero hover:underline">{formatOrderNumber(o.number)}</Link>
+              <span className="text-xs text-carbon-500">Pagado {formatDateTime(o.updated_at)}</span>
+            </div>
+            <p className="mt-1 font-medium">{o.customer_name}</p>
+            <p className="text-sm text-carbon-700">
+              {destination(o)}
+              {o.shipping_method !== "retiro" && (
+                <span className="text-carbon-500"> · {SHIPPING_LABEL[o.shipping_method]}{o.shipping_method === "correo" ? (o.shipping_imported_at ? " · en MiCorreo" : " · cargar a mano") : ""}</span>
+              )}
+            </p>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              {o.packed_at ? <Badge tone="ok">Armado · falta despachar</Badge> : <Badge tone="dark">Falta armar</Badge>}
+              <span className="flex gap-3 text-sm">
+                <Link href={`/admin/deposito/etiquetas?ids=${o.id}`} className="text-cuero hover:underline">{o.label_printed_at ? "Reimprimir hoja" : "Imprimir hoja"}</Link>
+                <Link href={`/admin/pedidos/${o.id}`} className="font-semibold text-cuero hover:underline">{o.packed_at ? "Despachar" : "Armar"}</Link>
+              </span>
+            </div>
+          </li>
+        ))}
+        {!queue.length && <li className="rounded-lg border border-dashed border-carbon/20 bg-white p-8 text-center text-sm text-carbon-500">No hay pedidos pagados pendientes.</li>}
+      </ul>
     </>
   );
 }
