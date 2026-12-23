@@ -20,6 +20,7 @@ export function ProductForm({
   variant,
   cost,
   withPrice = true,
+  isCombo = false,
   submitText,
 }: {
   action: (prev: ActionState, fd: FormData) => Promise<ActionState>;
@@ -30,6 +31,8 @@ export function ProductForm({
   /** Costo privado y % de la variante única. */
   cost?: VariantCost | null;
   withPrice?: boolean;
+  /** Si es un combo, el stock se calcula con sus piezas y no se edita acá. */
+  isCombo?: boolean;
   submitText: string;
 }) {
   return (
@@ -48,8 +51,9 @@ export function ProductForm({
               <PriceCalc idPrefix="p" price={variant?.price} cost={cost?.cost} margin={cost?.margin_pct ?? null} />
             </div>
             <div className="sm:col-span-2">
-              <label htmlFor="stock" className={label}>Stock (cuántos tenés) *</label>
-              <input id="stock" name="stock" required type="number" min={0} step={1} defaultValue={variant?.stock ?? 1} className={`${field} max-w-40`} />
+              <label htmlFor="stock" className={label}>{isCombo ? "Stock (se calcula con las piezas)" : "Stock (cuántos tenés) *"}</label>
+              <input id="stock" name="stock" required type="number" min={0} step={1} defaultValue={variant?.stock ?? 1} readOnly={isCombo} className={`${field} max-w-40`} />
+              {isCombo && <p className="mt-1 text-xs text-carbon-500">Combos que se pueden armar hoy con lo que hay de cada pieza.</p>}
             </div>
           </>
         )}

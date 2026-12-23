@@ -59,6 +59,8 @@ beforeAll(async () => {
   await db.exec(readFileSync("supabase/migrations/20261209010000_compras_simples.sql", "utf8"));
   await db.exec(readFileSync("supabase/migrations/20261210000000_compras_conectadas.sql", "utf8"));
   await db.exec(readFileSync("supabase/migrations/20261211000000_compras_por_proveedor.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261223000000_ventas_locales_gastos.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261223010000_combos.sql", "utf8"));
   await db.exec(readFileSync("supabase/seed.sql", "utf8"));
   await db.exec(readFileSync("tests/fixtures/demo-products.sql", "utf8"));
   await db.exec(`update private.server_config set key_hash = encode(sha256(convert_to('${KEY}', 'UTF8')), 'hex')`);
@@ -470,5 +472,165 @@ describe("compras por proveedor (SQL)", () => {
     expect(await cost(vs[0].id)).toBe(10000 + 2000 + 2000);
     expect(await cost(vs[1].id)).toBe(20000 + 4000);
     expect((await db.query<{ stock: number }>(`select stock from product_variants where id = $1`, [vs[2].id])).rows[0].stock).toBe(vs[2].stock);
+  });
+});
+
+describe("ventas en local y gastos (SQL)", () => {
+  const venta = (items: { variant_id: string; qty: number; unit_price?: number; gift?: boolean }[], extra: Record<string, unknown> = {}) =>
+    JSON.stringify({ client_key: `clave-${Math.random()}`, channel: "local", payment_method: "efectivo", items, ...extra });
+  const crear = (payload: string, who = ADMIN) =>
+    as("authenticated", who, () => db.query<{ admin_create_venta_local: { id: string; number: number; total: number; repeated: boolean } }>(`select admin_create_venta_local($1::jsonb)`, [payload]));
+
+  it("registra la venta, descuenta el stock, guarda precio y costo, y no se repite", async () => {
+    await db.exec(`update product_variants set stock = 10, price = 1750000 where sku = 'DEMO-06-1'; update product_variants set stock = 4, price = 400000 where sku = 'DEMO-07-1'`);
+    const a = await variantId("DEMO-06-1");
+    const b = await variantId("DEMO-07-1");
+    await db.query(`insert into variant_costs (variant_id, cost) values ($1, 763400) on conflict (variant_id) do update set cost = excluded.cost`, [a]);
+    await db.query(`delete from variant_costs where variant_id = $1`, [b]);
+
+    const payload = JSON.stringify({
+      client_key: "venta-fija-123", channel: "whatsapp", payment_method: "transferencia", customer: "Antonia", discount: 150000,
+      items: [{ variant_id: a, qty: 3 }, { variant_id: b, qty: 1, gift: true }],
+    });
+    const r = (await crear(payload)).rows[0].admin_create_venta_local;
+    expect(r.repeated).toBe(false);
+    expect(r.total).toBe(3 * 1750000 - 150000);
+    expect(await stockOf("DEMO-06-1")).toBe(7);
+    expect(await stockOf("DEMO-07-1")).toBe(3);
+
+    const v = (await as("authenticated", ADMIN, () => db.query<{ subtotal: number; total: number; cost_total: number; actor_email: string; sold_on: string }>(`select subtotal, total, cost_total, actor_email, sold_on::text from ventas_locales where id = $1`, [r.id]))).rows[0];
+    expect(v).toMatchObject({ subtotal: 5250000, total: 5100000, cost_total: 3 * 763400, actor_email: "socio1@example.com" });
+    const items = (await as("authenticated", ADMIN, () => db.query<{ unit_price: number; is_gift: boolean; unit_cost: number | null }>(`select unit_price, is_gift, unit_cost from venta_local_items where venta_id = $1 order by sort_order`, [r.id]))).rows;
+    expect(items).toEqual([{ unit_price: 1750000, is_gift: false, unit_cost: 763400 }, { unit_price: 0, is_gift: true, unit_cost: null }]);
+    const mov = await db.query<{ kind: string; qty: number }>(`select kind, qty from stock_movements where ref_type = 'venta_local' and ref_id = $1 order by qty`, [r.id]);
+    expect(mov.rows).toEqual([{ kind: "venta", qty: -3 }, { kind: "venta", qty: -1 }]);
+
+    // Apretar dos veces "Registrar": misma venta, el stock no baja otra vez.
+    const again = (await crear(payload)).rows[0].admin_create_venta_local;
+    expect(again).toMatchObject({ id: r.id, repeated: true });
+    expect(await stockOf("DEMO-06-1")).toBe(7);
+  });
+
+  it("si falta stock de un producto no guarda nada", async () => {
+    await db.exec(`update product_variants set stock = 2 where sku = 'DEMO-06-1'; update product_variants set stock = 5 where sku = 'DEMO-07-1'`);
+    const a = await variantId("DEMO-06-1");
+    const b = await variantId("DEMO-07-1");
+    const before = (await db.query<{ n: number }>(`select count(*)::int n from ventas_locales`)).rows[0].n;
+    await expect(crear(venta([{ variant_id: b, qty: 1 }, { variant_id: a, qty: 3 }]))).rejects.toThrow(/INSUFFICIENT_STOCK/);
+    expect(await stockOf("DEMO-07-1")).toBe(5);
+    expect((await db.query<{ n: number }>(`select count(*)::int n from ventas_locales`)).rows[0].n).toBe(before);
+  });
+
+  it("valida medio de pago, descuento y productos", async () => {
+    const a = await variantId("DEMO-07-1");
+    await expect(crear(venta([{ variant_id: a, qty: 1 }], { payment_method: "cheque" }))).rejects.toThrow(/cobró/);
+    await expect(crear(venta([], {}))).rejects.toThrow(/al menos un producto/);
+    await expect(crear(venta([{ variant_id: a, qty: 1, unit_price: 1000 }], { discount: 5000 }))).rejects.toThrow(/descuento/);
+    await expect(crear(venta([{ variant_id: a, qty: 0 }]))).rejects.toThrow(/Cantidad/);
+  });
+
+  it("anular devuelve el stock una sola vez", async () => {
+    await db.exec(`update product_variants set stock = 6 where sku = 'DEMO-07-1'`);
+    const a = await variantId("DEMO-07-1");
+    const r = (await crear(venta([{ variant_id: a, qty: 2, unit_price: 500000 }]))).rows[0].admin_create_venta_local;
+    expect(await stockOf("DEMO-07-1")).toBe(4);
+    await expect(as("authenticated", INTRUSO, () => db.query(`select admin_anular_venta_local($1, 'x')`, [r.id]))).rejects.toThrow(/FORBIDDEN/);
+    await as("authenticated", ADMIN, () => db.query(`select admin_anular_venta_local($1, 'me equivoqué')`, [r.id]));
+    expect(await stockOf("DEMO-07-1")).toBe(6);
+    await expect(as("authenticated", ADMIN, () => db.query(`select admin_anular_venta_local($1, 'otra vez')`, [r.id]))).rejects.toThrow(/ya está anulada/);
+    expect(await stockOf("DEMO-07-1")).toBe(6);
+  });
+
+  it("solo socios con el segundo paso; las ventas no se tocan por fuera de las funciones", async () => {
+    const a = await variantId("DEMO-07-1");
+    await expect(crear(venta([{ variant_id: a, qty: 1 }]), INTRUSO)).rejects.toThrow(/FORBIDDEN/);
+    await expect(as("authenticated", ADMIN, () => db.query(`select admin_create_venta_local($1::jsonb)`, [venta([{ variant_id: a, qty: 1 }])]), "aal1")).rejects.toThrow(/FORBIDDEN/);
+    await expect(as("anon", null, () => db.query(`select * from ventas_locales`))).rejects.toThrow();
+    expect((await as("authenticated", INTRUSO, () => db.query(`select * from ventas_locales`))).rows).toHaveLength(0);
+    await expect(as("authenticated", ADMIN, () => db.query(`update ventas_locales set total = 1`))).rejects.toThrow();
+    await expect(as("authenticated", ADMIN, () => db.query(`insert into ventas_locales (sold_on, channel, payment_method, client_key) values (current_date, 'local', 'efectivo', 'a-mano-12345')`))).rejects.toThrow();
+  });
+
+  it("gastos: los cargan y borran los socios, con quién lo cargó", async () => {
+    await as("authenticated", ADMIN, () => db.query(`insert into gastos (spent_on, detail, amount, payment_method, actor_email) values ('2026-12-22', 'bolsas', 2090000, 'transferencia', 'otro@x.com')`));
+    const g = (await as("authenticated", ADMIN, () => db.query<{ id: string; actor_email: string }>(`select id, actor_email from gastos where detail = 'bolsas'`))).rows[0];
+    expect(g.actor_email).toBe("socio1@example.com");
+    await expect(as("authenticated", INTRUSO, () => db.query(`insert into gastos (spent_on, detail, amount, payment_method) values (current_date, 'x', 100, 'efectivo')`))).rejects.toThrow();
+    await expect(as("anon", null, () => db.query(`select * from gastos`))).rejects.toThrow();
+    await as("authenticated", ADMIN, () => db.query(`delete from gastos where id = $1`, [g.id]));
+    expect((await db.query(`select 1 from gastos where id = $1`, [g.id])).rows).toHaveLength(0);
+  });
+});
+
+describe("combos", () => {
+  const admin = <T,>(fn: () => Promise<T>) => as("authenticated", ADMIN, fn);
+  const order = (items: { variant_id: string; quantity: number }[], phone: string) =>
+    as("anon", null, () =>
+      db.query<{ r: { number: number } }>(`select create_order($1::jsonb) r`, [
+        payload(items, { customer_email: `combo${phone}@example.com`, customer_phone: phone }),
+      ]),
+    );
+
+  beforeAll(async () => {
+    await admin(() =>
+      db.exec(`
+        insert into products (slug, name) values ('combo-pieza-a', 'Pieza A'), ('combo-pieza-b', 'Pieza B'), ('combo-test', 'Combo test'), ('combo-test-2', 'Combo 2');
+        insert into product_variants (product_id, name, sku, price, stock) select id, 'Único', 'PIEZA-A', 100000, 8 from products where slug = 'combo-pieza-a';
+        insert into product_variants (product_id, name, sku, price, stock) select id, 'Único', 'PIEZA-B', 50000, 7 from products where slug = 'combo-pieza-b';
+        insert into product_variants (product_id, name, sku, price, stock) select id, 'Único', 'COMBO-T', 180000, 99 from products where slug = 'combo-test';
+        insert into product_variants (product_id, name, sku, price, stock) select id, 'Único', 'COMBO-T2', 1, 0 from products where slug = 'combo-test-2';
+      `),
+    );
+    const [combo, a, b] = await Promise.all([variantId("COMBO-T"), variantId("PIEZA-A"), variantId("PIEZA-B")]);
+    await admin(() =>
+      db.query(`insert into combo_items (combo_variant_id, item_variant_id, quantity) values ($1, $2, 1), ($1, $3, 2)`, [combo, a, b]),
+    );
+  });
+
+  it("el stock del combo es cuántos se pueden armar y no se edita a mano", async () => {
+    expect(await stockOf("COMBO-T")).toBe(3); // A: 8, B: 7 / 2
+    await admin(() => db.query(`update product_variants set stock = 50 where sku = 'COMBO-T'`));
+    expect(await stockOf("COMBO-T")).toBe(3);
+    const combo = await variantId("COMBO-T");
+    const ajustes = await db.query<{ n: number }>(`select count(*)::int n from stock_movements where variant_id = $1`, [combo]);
+    expect(ajustes.rows[0].n).toBe(0);
+    await expect(admin(() => db.query(`select admin_adjust_stock($1, 1, 'x')`, [combo]))).rejects.toThrow(/combo no tiene stock propio/);
+  });
+
+  it("vender descuenta cada pieza y cancelar la devuelve", async () => {
+    const [combo, a] = await Promise.all([variantId("COMBO-T"), variantId("PIEZA-A")]);
+    const res = await order([{ variant_id: combo, quantity: 2 }, { variant_id: a, quantity: 1 }], "2223111111");
+    expect(await stockOf("PIEZA-A")).toBe(5);
+    expect(await stockOf("PIEZA-B")).toBe(3);
+    expect(await stockOf("COMBO-T")).toBe(1);
+    await expect(order([{ variant_id: combo, quantity: 2 }], "2223111112")).rejects.toThrow(/INSUFFICIENT_STOCK/);
+    expect(await stockOf("PIEZA-A")).toBe(5);
+
+    const id = (await db.query<{ id: string }>(`select id from orders where number = $1`, [res.rows[0].r.number])).rows[0].id;
+    await admin(() => db.query(`select admin_update_order_status($1, 'cancelado', null)`, [id]));
+    expect(await stockOf("PIEZA-A")).toBe(8);
+    expect(await stockOf("PIEZA-B")).toBe(7);
+    expect(await stockOf("COMBO-T")).toBe(3);
+  });
+
+  it("si entra stock de una pieza, el combo se recalcula", async () => {
+    const b = await variantId("PIEZA-B");
+    await admin(() => db.query(`select admin_adjust_stock($1, 4, 'compra')`, [b]));
+    expect(await stockOf("COMBO-T")).toBe(5);
+  });
+
+  it("no se arma un combo dentro de otro y el público no ve las piezas", async () => {
+    const [combo, combo2, a] = await Promise.all([variantId("COMBO-T"), variantId("COMBO-T2"), variantId("PIEZA-A")]);
+    await expect(admin(() => db.query(`insert into combo_items (combo_variant_id, item_variant_id) values ($1, $2)`, [combo2, combo])))
+      .rejects.toThrow(/otro combo adentro/);
+    await expect(admin(() => db.query(`insert into combo_items (combo_variant_id, item_variant_id) values ($1, $2)`, [a, combo2])))
+      .rejects.toThrow(/pieza de otro combo/);
+    await expect(as("anon", null, () => db.query(`select * from combo_items`))).rejects.toThrow();
+  });
+
+  it("sin piezas deja de ser combo y queda sin stock", async () => {
+    const combo = await variantId("COMBO-T");
+    await admin(() => db.query(`delete from combo_items where combo_variant_id = $1`, [combo]));
+    expect(await stockOf("COMBO-T")).toBe(0);
   });
 });

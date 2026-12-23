@@ -4,17 +4,26 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 /**
- * Menú corto: 5 secciones. Cada sección agrupa sus páginas en pestañas
+ * Menú corto: 6 secciones. Cada sección agrupa sus páginas en pestañas
  * (ver SectionTabs), así no hay que ir saltando por un menú largo.
  */
 export const SECTIONS = [
   { href: "/admin", label: "Inicio", tabs: [] as { href: string; label: string }[] },
   {
-    href: "/admin/pedidos",
+    href: "/admin/ventas-local",
     label: "Ventas",
     tabs: [
-      { href: "/admin/pedidos", label: "Pedidos de clientes" },
+      { href: "/admin/ventas-local", label: "Venta rápida" },
+      { href: "/admin/pedidos", label: "Pedidos web" },
       { href: "/admin/deposito", label: "Armar y despachar" },
+    ],
+  },
+  {
+    href: "/admin/caja",
+    label: "Caja",
+    tabs: [
+      { href: "/admin/caja", label: "Resumen" },
+      { href: "/admin/gastos", label: "Gastos" },
     ],
   },
   {

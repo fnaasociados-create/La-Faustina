@@ -36,6 +36,12 @@ import type {
   CompraUpdate,
   CompraItemInput,
   CompraSummary,
+  CajaData,
+  Gasto,
+  GastoInput,
+  VentaLocal,
+  VentaLocalInput,
+  ComboItem,
 } from "@/lib/types";
 import type {
   CategoryInput,
@@ -137,6 +143,11 @@ export interface AdminRepository {
   updateVariant(id: string, input: VariantInput): Promise<void>;
   deleteVariant(id: string): Promise<void>;
   bulkUpdateStock(updates: StockUpdate[]): Promise<void>;
+  /** Piezas de un combo (vacío si la variante no es un combo). */
+  listComboItems(comboVariantId: string): Promise<ComboItem[]>;
+  /** Suma una pieza al combo (si ya estaba, cambia la cantidad). */
+  setComboItem(comboVariantId: string, itemVariantId: string, quantity: number): Promise<void>;
+  removeComboItem(id: string): Promise<void>;
 
   addImage(productId: string, file: File, alt: string): Promise<ProductImage>;
   deleteImage(id: string): Promise<void>;
@@ -192,6 +203,19 @@ export interface AdminRepository {
   getPackingOrder(number: number): Promise<PackingOrder | null>;
   markPacked(id: string): Promise<void>;
   dispatchOrder(id: string, carrier: string, tracking: string): Promise<void>;
+
+  // Ventas en local (WhatsApp, Instagram, en persona), gastos y caja
+  /** Ventas del período (fechas YYYY-MM-DD incluidas), las más nuevas primero. */
+  listVentasLocales(from: string, to: string): Promise<VentaLocal[]>;
+  /** Registra la venta y descuenta el stock (todo o nada). Idempotente por client_key. */
+  createVentaLocal(input: VentaLocalInput): Promise<{ id: string; number: number; total: number; repeated: boolean }>;
+  /** Anula la venta y devuelve el stock (una sola vez). */
+  anularVentaLocal(id: string, motivo: string): Promise<void>;
+  listGastos(from: string, to: string): Promise<Gasto[]>;
+  createGasto(input: GastoInput): Promise<void>;
+  deleteGasto(id: string): Promise<void>;
+  /** Todo lo que entra y sale en el período, para la caja. */
+  caja(from: string, to: string): Promise<CajaData>;
 
   // Calidad
   listClaims(filter?: { supplierId?: string; status?: "abierto" | "resuelto" }): Promise<QualityClaim[]>;

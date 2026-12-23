@@ -28,7 +28,9 @@ export default async function AdminHome() {
         </div>
       )}
       <div className="mb-6 flex flex-wrap gap-2">
-        <Link href="/admin/productos/nuevo" className={btn.primary}>+ Nuevo producto</Link>
+        <Link href="/admin/ventas-local" className={btn.primary}>+ Venta rápida</Link>
+        <Link href="/admin/caja" className={btn.secondary}>Ver caja</Link>
+        <Link href="/admin/productos/nuevo" className={btn.secondary}>+ Nuevo producto</Link>
         <Link href="/admin/mis-compras" className={btn.secondary}>+ Pedido a proveedor</Link>
         <Link href="/admin/vitrina" className={btn.secondary}>Ver vitrina y ganancias</Link>
       </div>

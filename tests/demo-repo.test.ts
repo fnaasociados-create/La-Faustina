@@ -167,3 +167,44 @@ describe("pedidos demo", () => {
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
   });
 });
+
+describe("ventas en local y caja (demo)", () => {
+  it("descuenta stock, no se repite, se anula una vez y entra en la caja por medio de pago", async () => {
+    const [p] = await repos.admin.listProducts();
+    const v = p.variants[0];
+    const stock = v.stock;
+    await repos.admin.setVariantCost(v.id, { cost: 1000, margin_pct: null });
+    const input = {
+      client_key: "clave-demo-001", sold_on: "", channel: "local" as const, payment_method: "efectivo" as const,
+      customer: "Meme", note: "", discount: 0, items: [{ variant_id: v.id, qty: 1, unit_price: 5000, gift: false }],
+    };
+    const r = await repos.admin.createVentaLocal(input);
+    expect(r).toMatchObject({ number: 1, total: 5000, repeated: false });
+    expect((await repos.admin.createVentaLocal(input)).repeated).toBe(true);
+    const after = (await repos.admin.getProduct(p.id))!.variants.find((x) => x.id === v.id)!;
+    expect(after.stock).toBe(stock - 1);
+
+    await repos.admin.createGasto({ spent_on: "2026-12-22", detail: "bolsas", amount: 2000, payment_method: "efectivo" });
+    const hoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+    const caja = await repos.admin.caja("2000-01-01", hoy);
+    expect(caja.ventas).toHaveLength(1);
+    expect(caja.ventas[0]).toMatchObject({ cost_total: 1000, customer: "Meme" });
+    expect(caja.gastos.map((g) => g.detail)).toEqual(["bolsas"]);
+
+    await repos.admin.anularVentaLocal(r.id, "prueba");
+    await expect(repos.admin.anularVentaLocal(r.id, "prueba")).rejects.toThrow(/ya está anulada/);
+    expect((await repos.admin.getProduct(p.id))!.variants.find((x) => x.id === v.id)!.stock).toBe(stock);
+  });
+
+  it("no vende más de lo que hay", async () => {
+    const [p] = await repos.admin.listProducts();
+    const v = p.variants[0];
+    await expect(
+      repos.admin.createVentaLocal({
+        client_key: "clave-demo-002", sold_on: "", channel: "whatsapp", payment_method: "transferencia",
+        customer: "", note: "", discount: 0, items: [{ variant_id: v.id, qty: v.stock + 1, unit_price: 100, gift: false }],
+      }),
+    ).rejects.toThrow(/stock suficiente/);
+    expect(await repos.admin.listVentasLocales("2000-01-01", "2100-01-01")).toHaveLength(0);
+  });
+});

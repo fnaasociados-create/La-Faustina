@@ -18,6 +18,7 @@ import {
   type ProductImage,
   type StoreSettings,
   type Variant,
+  type ComboItem,
   type OfferWithContext,
   type PriceHistoryEntry,
   type Supplier,
@@ -35,7 +36,13 @@ import {
   CompraItem,
   CompraPago,
   CompraSummary,
+  CAJA_METHODS,
+  VENTA_CHANNELS,
+  type Gasto,
+  type VentaLocal,
+  type VentaLocalItem,
 } from "@/lib/types";
+import { diaAR, diaSiguiente } from "@/lib/caja";
 import { calcCompra, resumenCompra } from "@/lib/compras";
 import { qualifiesForFreeShipping } from "@/lib/shipping";
 import { StoreError, type AdminRepository, type StoreRepository, type VariantCost } from "@/lib/data/types";
@@ -72,6 +79,11 @@ type DemoData = {
   compra_items?: CompraItem[];
   compra_extras?: CompraExtra[];
   compra_pagos?: CompraPago[];
+  ventas_locales?: (Omit<VentaLocal, "items"> & { client_key: string })[];
+  venta_local_items?: VentaLocalItem[];
+  gastos?: Gasto[];
+  next_venta_local_number?: number;
+  combo_items?: { id: string; combo_variant_id: string; item_variant_id: string; quantity: number; created_at: string }[];
 };
 
 type DemoPO = {
@@ -289,6 +301,16 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
   ): number {
     const v = d.variants.find((x) => x.id === m.variantId);
     if (!v) throw new StoreError("NOT_FOUND", "Variante inexistente.");
+    // Un combo no tiene stock propio: el movimiento va a cada pieza (misma regla que en SQL).
+    const pieces = comboPieces(d, v.id);
+    if (pieces.length) {
+      const comboName = d.products.find((x) => x.id === v.product_id)?.name ?? "";
+      const note = ["Combo: " + comboName, m.note?.trim() || null].filter(Boolean).join(" · ").slice(0, 300);
+      for (const piece of [...pieces].sort((a, b) => a.item_variant_id.localeCompare(b.item_variant_id))) {
+        applyMovement(d, { ...m, variantId: piece.item_variant_id, qty: m.qty * piece.quantity, key: `${m.key}:pieza:${piece.item_variant_id}`, note });
+      }
+      return v.stock;
+    }
     if (d.stock_movements.some((x) => x.idempotency_key === m.key)) return v.stock;
     if (m.qty === 0) return v.stock;
     if (v.stock + m.qty < 0) {
@@ -309,8 +331,37 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
       created_at: nowIso(),
       idempotency_key: m.key,
     });
+    refreshCombos(d);
     return v.stock;
   }
+
+  /** Piezas de un combo (solo las que siguen existiendo). */
+  function comboPieces(d: DemoData, comboVariantId: string) {
+    return (d.combo_items ?? []).filter(
+      (c) => c.combo_variant_id === comboVariantId && d.variants.some((x) => x.id === c.item_variant_id),
+    );
+  }
+
+  /** Stock de cada combo = cuántos se pueden armar con lo que hay de cada pieza. */
+  function refreshCombos(d: DemoData) {
+    const before = new Set((d.combo_items ?? []).map((c) => c.combo_variant_id));
+    d.combo_items = (d.combo_items ?? []).filter(
+      (c) => d.variants.some((x) => x.id === c.combo_variant_id) && d.variants.some((x) => x.id === c.item_variant_id),
+    );
+    for (const comboId of new Set(d.combo_items.map((c) => c.combo_variant_id))) {
+      const combo = d.variants.find((x) => x.id === comboId)!;
+      combo.stock = Math.min(
+        ...comboPieces(d, comboId).map((c) => Math.floor((d.variants.find((x) => x.id === c.item_variant_id)?.stock ?? 0) / c.quantity)),
+      );
+    }
+    // Un combo que se quedó sin piezas (se borraron) queda sin stock, igual que en SQL.
+    for (const comboId of before) {
+      const combo = d.variants.find((x) => x.id === comboId);
+      if (combo && !d.combo_items.some((c) => c.combo_variant_id === comboId)) combo.stock = 0;
+    }
+  }
+
+  const isCombo = (d: DemoData, variantId: string) => (d.combo_items ?? []).some((c) => c.combo_variant_id === variantId);
 
   const UNPAID_LIMIT = 3;
   const EXPIRE_HOURS = 48;
@@ -701,6 +752,7 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
         const variantIds = new Set(d.variants.filter((v) => v.product_id === id).map((v) => v.id));
         for (const o of d.supplier_offers) if (o.variant_id && variantIds.has(o.variant_id)) o.variant_id = null;
         d.variants = d.variants.filter((v) => v.product_id !== id);
+        refreshCombos(d);
         d.images = d.images.filter((i) => i.product_id !== id);
         // Los pedidos conservan nombre y precio copiados; se pierde solo la referencia.
         for (const it of d.order_items) {
@@ -890,7 +942,7 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
       return write((d) => {
         const v = d.variants.find((x) => x.id === id);
         if (!v) throw new StoreError("NOT_FOUND", "Variante inexistente.");
-        const diff = input.stock - v.stock;
+        const diff = isCombo(d, id) ? 0 : input.stock - v.stock;
         Object.assign(v, { ...input, stock: v.stock });
         if (diff !== 0) applyMovement(d, { variantId: id, qty: diff, kind: "ajuste", key: `ajuste:${randomUUID()}`, note: "Edición manual de stock", actor });
       });
@@ -899,6 +951,7 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
     deleteVariant: (id) =>
       write((d) => {
         d.variants = d.variants.filter((v) => v.id !== id);
+        refreshCombos(d);
         for (const it of d.order_items) if (it.variant_id === id) it.variant_id = null;
         for (const o of d.supplier_offers) if (o.variant_id === id) o.variant_id = null;
       }),
@@ -910,11 +963,56 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
           const v = d.variants.find((x) => x.id === u.variant_id);
           if (!v) continue;
           v.price = u.price;
-          const diff = u.stock - v.stock;
+          const diff = isCombo(d, v.id) ? 0 : u.stock - v.stock;
           if (diff !== 0) applyMovement(d, { variantId: v.id, qty: diff, kind: "ajuste", key: `ajuste:${randomUUID()}`, note: "Edición manual de stock", actor });
         }
       });
     },
+
+    listComboItems: (comboVariantId) =>
+      read((d) =>
+        comboPieces(d, comboVariantId).map((c): ComboItem => {
+          const v = d.variants.find((x) => x.id === c.item_variant_id)!;
+          return {
+            id: c.id,
+            combo_variant_id: c.combo_variant_id,
+            item_variant_id: c.item_variant_id,
+            quantity: c.quantity,
+            product_name: d.products.find((p) => p.id === v.product_id)?.name ?? "",
+            variant_name: v.name,
+            stock: v.stock,
+          };
+        }),
+      ),
+
+    setComboItem: (comboVariantId, itemVariantId, quantity) =>
+      write((d) => {
+        if (!d.variants.some((x) => x.id === comboVariantId) || !d.variants.some((x) => x.id === itemVariantId)) {
+          throw new StoreError("NOT_FOUND", "Producto inexistente.");
+        }
+        if (comboVariantId === itemVariantId) throw new StoreError("INVALID_ORDER", "Un combo no puede llevarse a sí mismo.");
+        if (!Number.isInteger(quantity) || quantity < 1 || quantity > 20) throw new StoreError("INVALID_ORDER", "La cantidad va de 1 a 20.");
+        d.combo_items ??= [];
+        if (isCombo(d, itemVariantId)) throw new StoreError("INVALID_ORDER", "Un combo no puede llevar otro combo adentro.");
+        if (d.combo_items.some((c) => c.item_variant_id === comboVariantId)) {
+          throw new StoreError("INVALID_ORDER", "Este producto ya es pieza de otro combo, así que no puede ser un combo.");
+        }
+        const existing = d.combo_items.find((c) => c.combo_variant_id === comboVariantId && c.item_variant_id === itemVariantId);
+        if (existing) existing.quantity = quantity;
+        else d.combo_items.push({ id: randomUUID(), combo_variant_id: comboVariantId, item_variant_id: itemVariantId, quantity, created_at: nowIso() });
+        refreshCombos(d);
+      }),
+
+    removeComboItem: (id) =>
+      write((d) => {
+        const item = (d.combo_items ?? []).find((c) => c.id === id);
+        if (!item) return;
+        d.combo_items = (d.combo_items ?? []).filter((c) => c.id !== id);
+        const combo = d.variants.find((x) => x.id === item.combo_variant_id);
+        // Ya no es combo: queda sin stock hasta que lo carguen a mano (igual que en SQL).
+        if (combo && !isCombo(d, combo.id)) combo.stock = 0;
+        refreshCombos(d);
+      }),
 
     addImage: async (productId, file, alt) => {
       const ext = ALLOWED_IMAGE_TYPES[file.type];
@@ -1161,6 +1259,7 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
     adjustStock: async (variantId, qty, note) => {
       const actor = await opts.getActorEmail();
       return write((d) => {
+        if (isCombo(d, variantId)) throw new StoreError("INVALID_ORDER", "Un combo no tiene stock propio: ajustá el stock de cada pieza.");
         if (!qty) throw new StoreError("INVALID_ORDER", "La cantidad no puede ser cero.");
         if (!note.trim()) throw new StoreError("INVALID_ORDER", "Indicá el motivo del ajuste.");
         return applyMovement(d, { variantId, qty, kind: "ajuste", key: `ajuste:${randomUUID()}`, note: note.trim().slice(0, 300), actor });
@@ -1390,6 +1489,120 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
           tracking_number: tracking.trim().slice(0, 80) || null, updated_at: nowIso(),
         });
       });
+    },
+
+    // ---------- Ventas en local, gastos y caja (mismas reglas que las funciones SQL) ----------
+    listVentasLocales: (from, to) =>
+      read((d) =>
+        (d.ventas_locales ?? [])
+          .filter((v) => v.sold_on >= from && v.sold_on <= to)
+          .sort((a, b) => b.sold_on.localeCompare(a.sold_on) || b.number - a.number)
+          .map(({ client_key: _k, ...v }): VentaLocal => {
+            void _k;
+            return { ...v, items: (d.venta_local_items ?? []).filter((i) => i.venta_id === v.id).sort((a, b) => a.sort_order - b.sort_order) };
+          }),
+      ),
+
+    createVentaLocal: async (input) => {
+      const actor = await opts.getActorEmail();
+      return write((d) => {
+        const key = input.client_key.trim().slice(0, 80);
+        if (key.length < 8) throw new StoreError("INVALID_ORDER", "Falta la clave de la venta. Recargá la página.");
+        const prev = (d.ventas_locales ?? []).find((v) => v.client_key === key);
+        if (prev) return { id: prev.id, number: prev.number, total: prev.total, repeated: true };
+        const today = diaAR(new Date());
+        const date = input.sold_on || today;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > diaSiguiente(today)) throw new StoreError("INVALID_ORDER", "Fecha inválida.");
+        if (!VENTA_CHANNELS.includes(input.channel)) throw new StoreError("INVALID_ORDER", "Canal inválido.");
+        if (!CAJA_METHODS.includes(input.payment_method)) throw new StoreError("INVALID_ORDER", "Elegí cómo se cobró.");
+        if (!input.items.length) throw new StoreError("INVALID_ORDER", "Agregá al menos un producto.");
+        if (input.items.length > 50) throw new StoreError("INVALID_ORDER", "Máximo 50 productos por venta.");
+
+        const id = randomUUID();
+        const number = d.next_venta_local_number ?? 1;
+        const items: VentaLocalItem[] = [];
+        let subtotal = 0;
+        let cost = 0;
+        input.items.forEach((line, n) => {
+          if (!Number.isInteger(line.qty) || line.qty < 1 || line.qty > 1000) throw new StoreError("INVALID_ORDER", `Cantidad inválida en el producto ${n + 1}.`);
+          const v = d.variants.find((x) => x.id === line.variant_id);
+          const p = v ? d.products.find((x) => x.id === v.product_id) : undefined;
+          if (!v || !p) throw new StoreError("INVALID_ORDER", `El producto ${n + 1} ya no existe.`);
+          const price = line.gift ? 0 : line.unit_price;
+          if (!Number.isInteger(price) || price < 0 || price > 1_000_000_000) throw new StoreError("INVALID_ORDER", `Precio inválido en el producto ${n + 1}.`);
+          const unitCost = d.variant_costs?.[v.id]?.cost ?? null;
+          const item: VentaLocalItem = {
+            id: randomUUID(), venta_id: id, variant_id: v.id,
+            product_name: (d.variants.filter((x) => x.product_id === p.id).length > 1 ? `${p.name} · ${v.name}` : p.name).slice(0, 200),
+            qty: line.qty, unit_price: price, is_gift: line.gift, unit_cost: unitCost, sort_order: n + 1,
+          };
+          applyMovement(d, {
+            variantId: v.id, qty: -line.qty, kind: "venta", refType: "venta_local", refId: id, key: `venta_local:${item.id}`,
+            note: `Venta en local #${number}${line.gift ? " (regalo)" : ""}`, actor,
+          });
+          items.push(item);
+          subtotal += line.qty * price;
+          cost += line.qty * (unitCost ?? 0);
+        });
+        if (!Number.isInteger(input.discount) || input.discount < 0 || input.discount > subtotal) {
+          throw new StoreError("INVALID_ORDER", "El descuento no puede ser mayor que la venta.");
+        }
+        (d.ventas_locales ??= []).push({
+          id, number, sold_on: date, channel: input.channel, payment_method: input.payment_method,
+          customer: input.customer.trim().slice(0, 120), note: input.note.trim().slice(0, 300),
+          subtotal, discount: input.discount, total: subtotal - input.discount, cost_total: cost,
+          status: "registrada", actor_email: actor, created_at: nowIso(), anulada_at: null, anulada_motivo: "", client_key: key,
+        });
+        (d.venta_local_items ??= []).push(...items);
+        d.next_venta_local_number = number + 1;
+        return { id, number, total: subtotal - input.discount, repeated: false };
+      });
+    },
+
+    anularVentaLocal: async (id, motivo) => {
+      const actor = await opts.getActorEmail();
+      return write((d) => {
+        const v = (d.ventas_locales ?? []).find((x) => x.id === id);
+        if (!v) throw new StoreError("NOT_FOUND", "No se encontró el registro.");
+        if (v.status === "anulada") throw new StoreError("INVALID_TRANSITION", "Esta venta ya está anulada.");
+        for (const i of (d.venta_local_items ?? []).filter((x) => x.venta_id === id && x.variant_id)) {
+          if (!d.variants.some((x) => x.id === i.variant_id)) continue;
+          applyMovement(d, { variantId: i.variant_id!, qty: i.qty, kind: "cancelacion", refType: "venta_local", refId: id, key: `venta_local_anulada:${i.id}`, note: `Venta en local #${v.number} anulada`, actor });
+        }
+        Object.assign(v, { status: "anulada", anulada_at: nowIso(), anulada_motivo: motivo.trim().slice(0, 300) });
+      });
+    },
+
+    listGastos: (from, to) =>
+      read((d) =>
+        (d.gastos ?? [])
+          .filter((g) => g.spent_on >= from && g.spent_on <= to)
+          .sort((a, b) => b.spent_on.localeCompare(a.spent_on) || b.created_at.localeCompare(a.created_at)),
+      ),
+
+    createGasto: async (input) => {
+      const actor = await opts.getActorEmail();
+      return write((d) => {
+        (d.gastos ??= []).push({ ...input, id: randomUUID(), actor_email: actor, created_at: nowIso() });
+      });
+    },
+
+    deleteGasto: (id) =>
+      write((d) => {
+        d.gastos = (d.gastos ?? []).filter((g) => g.id !== id);
+      }),
+
+    caja: async (from, to) => {
+      const [ventas, gastos] = await Promise.all([admin.listVentasLocales(from, to), admin.listGastos(from, to)]);
+      return read((d) => ({
+        ventas,
+        gastos,
+        web: d.orders
+          .filter((o) => o.payment_status === "pagado" && o.status !== "cancelado")
+          .filter((o) => { const dia = diaAR(o.created_at); return dia >= from && dia <= to; })
+          .map((o) => ({ total: o.total, payment_method: o.payment_method, created_at: o.created_at })),
+        pagos_proveedores: (d.compra_pagos ?? []).filter((p) => p.paid_at >= from && p.paid_at <= to).map((p) => ({ amount: p.amount, paid_at: p.paid_at })),
+      }));
     },
 
     listClaims: (filter = {}) =>
