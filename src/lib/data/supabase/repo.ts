@@ -32,7 +32,10 @@ import {
   CompraDetail,
   CompraItem,
   CompraSummary,
+  type Gasto,
+  type VentaLocal,
 } from "@/lib/types";
+import { FALTA_MIGRACION, diaSiguiente } from "@/lib/caja";
 import { resumenCompra } from "@/lib/compras";
 import { serverKey } from "@/lib/server-key";
 import { site } from "@/config/site";
@@ -113,6 +116,19 @@ function fail(error: PostgrestError | { message: string; code?: string }): never
   console.error("[supabase]", error);
   throw new Error("Error de base de datos. Intentá nuevamente.");
 }
+
+/** La tabla no existe todavía (falta correr la migración). */
+const missingTable = (e: PostgrestError | null) => e?.code === "42P01" || e?.code === "PGRST205" || e?.code === "PGRST202";
+
+function checkCaja<T>(res: { data: T; error: PostgrestError | null }): T {
+  if (missingTable(res.error)) throw new StoreError("NOT_FOUND", FALTA_MIGRACION);
+  return check(res);
+}
+
+const VENTA_FIELDS =
+  "id,number,sold_on,channel,payment_method,customer,note,subtotal,discount,total,cost_total,status,actor_email,created_at,anulada_at,anulada_motivo, items:venta_local_items(id,venta_id,variant_id,product_name,qty,unit_price,is_gift,unit_cost,sort_order)";
+const GASTO_FIELDS = "id,spent_on,detail,amount,payment_method,actor_email,created_at";
+const sortVenta = (v: VentaLocal): VentaLocal => ({ ...v, items: [...v.items].sort((a, b) => a.sort_order - b.sort_order) });
 
 function check<T>(res: { data: T; error: PostgrestError | null }): T {
   if (res.error) fail(res.error);
@@ -787,6 +803,56 @@ export async function createSupabaseRepos(): Promise<{ store: StoreRepository; a
     },
     async dispatchOrder(id, carrier, tracking) {
       check(await sb.rpc("admin_dispatch_order", { p_order_id: id, p_carrier: carrier, p_tracking: tracking }));
+    },
+
+    // ---------- Ventas en local, gastos y caja ----------
+    async listVentasLocales(from, to) {
+      const rows = checkCaja(
+        await sb.from("ventas_locales").select(VENTA_FIELDS).gte("sold_on", from).lte("sold_on", to)
+          .order("sold_on", { ascending: false }).order("number", { ascending: false }).limit(2000),
+      ) as unknown as VentaLocal[];
+      return rows.map(sortVenta);
+    },
+    async createVentaLocal(input) {
+      const res = await sb.rpc("admin_create_venta_local", { payload: input });
+      if (missingTable(res.error)) throw new StoreError("NOT_FOUND", FALTA_MIGRACION);
+      return check(res) as { id: string; number: number; total: number; repeated: boolean };
+    },
+    async anularVentaLocal(id, motivo) {
+      const res = await sb.rpc("admin_anular_venta_local", { p_id: id, p_motivo: motivo });
+      if (missingTable(res.error)) throw new StoreError("NOT_FOUND", FALTA_MIGRACION);
+      check(res);
+    },
+    async listGastos(from, to) {
+      return checkCaja(
+        await sb.from("gastos").select(GASTO_FIELDS).gte("spent_on", from).lte("spent_on", to)
+          .order("spent_on", { ascending: false }).order("created_at", { ascending: false }).limit(2000),
+      ) as Gasto[];
+    },
+    async createGasto(input) {
+      checkCaja(await sb.from("gastos").insert(input));
+    },
+    async deleteGasto(id) {
+      checkCaja(await sb.from("gastos").delete().eq("id", id));
+    },
+    async caja(from, to) {
+      // Pedidos web: por fecha del pedido en hora de Argentina (UTC-3).
+      const desde = `${from}T00:00:00-03:00`;
+      const hasta = `${diaSiguiente(to)}T00:00:00-03:00`;
+      const [ventas, gastos, web, pagos] = await Promise.all([
+        admin.listVentasLocales(from, to),
+        admin.listGastos(from, to),
+        sb.from("orders").select("total,payment_method,created_at").eq("payment_status", "pagado").neq("status", "cancelado")
+          .gte("created_at", desde).lt("created_at", hasta).limit(5000),
+        sb.from("compra_pagos").select("amount,paid_at").gte("paid_at", from).lte("paid_at", to).limit(5000),
+      ]);
+      return {
+        ventas,
+        gastos,
+        web: check(web) as { total: number; payment_method: "transferencia" | "mercadopago"; created_at: string }[],
+        // Si no se corrió la migración de pagos a proveedores, la caja anda igual.
+        pagos_proveedores: missingTable(pagos.error) ? [] : (check(pagos) as { amount: number; paid_at: string }[]),
+      };
     },
 
     async listClaims(filter = {}) {

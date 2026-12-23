@@ -36,6 +36,11 @@ import type {
   CompraUpdate,
   CompraItemInput,
   CompraSummary,
+  CajaData,
+  Gasto,
+  GastoInput,
+  VentaLocal,
+  VentaLocalInput,
 } from "@/lib/types";
 import type {
   CategoryInput,
@@ -192,6 +197,19 @@ export interface AdminRepository {
   getPackingOrder(number: number): Promise<PackingOrder | null>;
   markPacked(id: string): Promise<void>;
   dispatchOrder(id: string, carrier: string, tracking: string): Promise<void>;
+
+  // Ventas en local (WhatsApp, Instagram, en persona), gastos y caja
+  /** Ventas del período (fechas YYYY-MM-DD incluidas), las más nuevas primero. */
+  listVentasLocales(from: string, to: string): Promise<VentaLocal[]>;
+  /** Registra la venta y descuenta el stock (todo o nada). Idempotente por client_key. */
+  createVentaLocal(input: VentaLocalInput): Promise<{ id: string; number: number; total: number; repeated: boolean }>;
+  /** Anula la venta y devuelve el stock (una sola vez). */
+  anularVentaLocal(id: string, motivo: string): Promise<void>;
+  listGastos(from: string, to: string): Promise<Gasto[]>;
+  createGasto(input: GastoInput): Promise<void>;
+  deleteGasto(id: string): Promise<void>;
+  /** Todo lo que entra y sale en el período, para la caja. */
+  caja(from: string, to: string): Promise<CajaData>;
 
   // Calidad
   listClaims(filter?: { supplierId?: string; status?: "abierto" | "resuelto" }): Promise<QualityClaim[]>;

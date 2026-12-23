@@ -5,7 +5,8 @@ import { redirect, unstable_rethrow } from "next/navigation";
 import { getAdminRepo, getAuth } from "@/lib/data";
 import { requireAdmin } from "@/lib/auth";
 import { StoreError, type VariantCost } from "@/lib/data/types";
-import { parsePriceToCents } from "@/lib/format";
+import { formatPrice, parsePriceToCents } from "@/lib/format";
+import { diaAR } from "@/lib/caja";
 import {
   categorySchema,
   claimSchema,
@@ -17,7 +18,18 @@ import {
   supplierSchema,
   variantSchema,
 } from "@/lib/validation";
-import { ORDER_STATUSES, PAYMENT_STATUSES, type CompraItemInput, type OrderStatus, type PaymentStatus } from "@/lib/types";
+import {
+  CAJA_METHODS,
+  ORDER_STATUSES,
+  PAYMENT_STATUSES,
+  VENTA_CHANNELS,
+  type CajaMethod,
+  type CompraItemInput,
+  type OrderStatus,
+  type PaymentStatus,
+  type VentaChannel,
+  type VentaLocalInput,
+} from "@/lib/types";
 import type { ZodError } from "zod";
 import { clientIp, hit, reset } from "@/lib/rate-limit";
 import { assertRealImage } from "@/lib/image-check";
@@ -1154,5 +1166,90 @@ export async function togglePublishAction(productId: string): Promise<void> {
     });
     if (!parsed.success) invalid(zodMessage(parsed.error));
     await repo.updateProduct(productId, parsed.data);
+  });
+}
+
+// ---------- ventas en local, gastos y caja ----------
+
+function fecha(fd: FormData, k: string) {
+  const d = str(fd, k).trim() || diaAR(new Date());
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d))) invalid("Fecha inválida.");
+  return d;
+}
+
+function medio(fd: FormData): CajaMethod {
+  const m = str(fd, "payment_method");
+  if (!(CAJA_METHODS as readonly string[]).includes(m)) invalid("Elegí cómo se cobró o se pagó.");
+  return m as CajaMethod;
+}
+
+/** Lee las líneas de la venta (vienen en JSON desde el formulario). */
+function lineasVenta(raw: string): VentaLocalInput["items"] {
+  let rows: unknown;
+  try {
+    rows = JSON.parse(raw || "[]");
+  } catch {
+    invalid("No se pudieron leer los productos. Recargá la página.");
+  }
+  if (!Array.isArray(rows) || !rows.length) invalid("Agregá al menos un producto.");
+  if (rows.length > 50) invalid("Máximo 50 productos por venta.");
+  return rows.map((r, n) => {
+    const row = (r ?? {}) as { variant_id?: unknown; qty?: unknown; price?: unknown; gift?: unknown };
+    const variant_id = typeof row.variant_id === "string" ? row.variant_id.trim() : "";
+    if (!variant_id || variant_id.length > 64) invalid(`Elegí el producto de la línea ${n + 1}.`);
+    const qty = Number(row.qty);
+    if (!Number.isInteger(qty) || qty < 1 || qty > 1000) invalid(`Cantidad inválida en la línea ${n + 1}.`);
+    const gift = row.gift === true;
+    const price = gift ? 0 : parsePriceToCents(String(row.price ?? ""));
+    if (price === null || price > 1_000_000_000) invalid(`Precio inválido en la línea ${n + 1}. Ejemplo: 17500 o 17.500`);
+    return { variant_id, qty, unit_price: price, gift };
+  });
+}
+
+export async function createVentaLocalAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const channel = str(fd, "channel") || "local";
+    if (!(VENTA_CHANNELS as readonly string[]).includes(channel)) invalid("Canal inválido.");
+    const rawDiscount = str(fd, "discount").trim();
+    const discount = rawDiscount ? parsePriceToCents(rawDiscount) : 0;
+    if (discount === null) invalid("Descuento inválido. Ejemplo: 1500 o 1.500");
+    const res = await (await getAdminRepo()).createVentaLocal({
+      client_key: str(fd, "client_key"),
+      sold_on: fecha(fd, "sold_on"),
+      channel: channel as VentaChannel,
+      payment_method: medio(fd),
+      customer: str(fd, "customer").trim().slice(0, 120),
+      note: str(fd, "note").trim().slice(0, 300),
+      discount,
+      items: lineasVenta(str(fd, "items")),
+    });
+    return res.repeated
+      ? `Esta venta ya estaba registrada (#${res.number}).`
+      : `Venta #${res.number} registrada por ${formatPrice(res.total)}. Ya se descontó del stock.`;
+  });
+}
+
+export async function anularVentaLocalAction(id: string): Promise<ActionState> {
+  return run(async () => {
+    await (await getAdminRepo()).anularVentaLocal(id, "Anulada desde el panel");
+    return "Venta anulada. Los productos volvieron al stock.";
+  });
+}
+
+export async function createGastoAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async () => {
+    const detail = str(fd, "detail").trim().slice(0, 160);
+    if (!detail) invalid("Poné qué se pagó (ej.: bolsas).");
+    const amount = parsePriceToCents(str(fd, "amount"));
+    if (amount === null || amount <= 0) invalid("Monto inválido. Ejemplo: 20900 o 20.900");
+    await (await getAdminRepo()).createGasto({ spent_on: fecha(fd, "spent_on"), detail, amount, payment_method: medio(fd) });
+    return "Gasto registrado.";
+  });
+}
+
+export async function deleteGastoAction(id: string): Promise<ActionState> {
+  return run(async () => {
+    await (await getAdminRepo()).deleteGasto(id);
+    return "Gasto borrado.";
   });
 }

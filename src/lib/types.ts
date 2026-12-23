@@ -524,3 +524,82 @@ export type CompraSummary = Compra & { items: number; units: number; total_cost:
 
 export type CompraUpdate = Pick<Compra, "name" | "status" | "note" | "delivery_method" | "expected_at" | "shipped_at" | "tracking">;
 export type CompraCreate = Pick<Compra, "name" | "supplier_id" | "supplier_name" | "supplier_phone">;
+
+// ---------- Ventas en local, gastos y caja ----------
+
+/** Por dónde se hizo la venta que no pasó por la tienda web. */
+export const VENTA_CHANNELS = ["local", "whatsapp", "instagram", "otro"] as const;
+export type VentaChannel = (typeof VENTA_CHANNELS)[number];
+
+/** Cómo entró (o salió) la plata. */
+export const CAJA_METHODS = ["efectivo", "transferencia", "mercadopago", "otro"] as const;
+export type CajaMethod = (typeof CAJA_METHODS)[number];
+
+export type VentaLocalItem = {
+  id: string;
+  venta_id: string;
+  variant_id: string | null;
+  product_name: string;
+  qty: number;
+  /** Centavos por unidad (0 si es regalo). */
+  unit_price: number;
+  is_gift: boolean;
+  /** Costo por unidad al momento de la venta; null = sin costo cargado. */
+  unit_cost: number | null;
+  sort_order: number;
+};
+
+export type VentaLocal = {
+  id: string;
+  number: number;
+  /** Día de la venta (YYYY-MM-DD, hora de Argentina). */
+  sold_on: string;
+  channel: VentaChannel;
+  payment_method: CajaMethod;
+  customer: string;
+  note: string;
+  subtotal: number;
+  discount: number;
+  total: number;
+  cost_total: number;
+  status: "registrada" | "anulada";
+  actor_email: string | null;
+  created_at: string;
+  anulada_at: string | null;
+  anulada_motivo: string;
+  items: VentaLocalItem[];
+};
+
+export type VentaLocalInput = {
+  /** Clave única del formulario: apretar dos veces no registra dos ventas. */
+  client_key: string;
+  sold_on: string;
+  channel: VentaChannel;
+  payment_method: CajaMethod;
+  customer: string;
+  note: string;
+  /** Centavos. */
+  discount: number;
+  items: { variant_id: string; qty: number; unit_price: number; gift: boolean }[];
+};
+
+export type Gasto = {
+  id: string;
+  spent_on: string;
+  detail: string;
+  amount: number;
+  payment_method: CajaMethod;
+  actor_email: string | null;
+  created_at: string;
+};
+export type GastoInput = Pick<Gasto, "spent_on" | "detail" | "amount" | "payment_method">;
+
+/** Lo que hace falta para armar la caja de un período (fechas YYYY-MM-DD, ambas incluidas). */
+export type CajaData = {
+  ventas: VentaLocal[];
+  gastos: Gasto[];
+  /** Pedidos web pagados (no cancelados), por fecha del pedido. */
+  web: { total: number; payment_method: PaymentMethod; created_at: string }[];
+  /** Pagos a proveedores cargados en Compras. */
+  pagos_proveedores: { amount: number; paid_at: string }[];
+};

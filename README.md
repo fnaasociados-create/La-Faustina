@@ -40,6 +40,8 @@ Solo funciona en desarrollo. Los productos de prueba están marcados como **DEMO
       **Después**, cargar la huella de `SERVER_DB_KEY` (ver `.env.example`). Sin eso no se pueden crear pedidos.
    10. [supabase/migrations/20261130010000_seguridad_panel.sql](supabase/migrations/20261130010000_seguridad_panel.sql): el panel exige verificación en dos pasos (la base pide `aal2` para cualquier dato del panel).
    11. [supabase/seed.sql](supabase/seed.sql): las 5 categorías. Los productos se cargan desde el panel.
+   12. Las migraciones posteriores de `supabase/migrations/`, en orden de fecha. La última es
+       [20261223000000_ventas_locales_gastos.sql](supabase/migrations/20261223000000_ventas_locales_gastos.sql): venta rápida (ventas en persona, WhatsApp e Instagram), gastos y caja.
 3. Dar de alta a los 3 socios siguiendo [supabase/admins.example.sql](supabase/admins.example.sql). Ahí también se explica cómo **desactivar el registro público**.
 4. Crear `.env.local` (ver `.env.example`) con:
    - `NEXT_PUBLIC_SUPABASE_URL`
@@ -69,6 +71,12 @@ Con Supabase configurado, el modo DEMO se desactiva automáticamente.
 - Envío por **Correo Argentino (MiCorreo)**, Clásico a domicilio, cotizado con la API según código postal, peso y medidas. **Gratis desde $100.000** (Configuración → Envíos). La base vuelve a aplicar el envío gratis al crear el pedido.
 - Cuando un pedido por Correo queda pagado, se carga solo en MiCorreo (Mis envíos → Pendientes) para pagar e imprimir la etiqueta.
 - `create_order` exige la clave del servidor (`SERVER_DB_KEY`): nadie puede crear pedidos con un envío inventado llamando a la base directo.
+
+**Venta rápida, gastos y caja** (panel → Ventas → Venta rápida, y panel → Caja)
+
+- **Venta rápida:** para lo que se vende fuera de la web (en persona, WhatsApp, Instagram). Se eligen los productos, la cantidad, si es regalo y cómo se cobró (efectivo, transferencia, Mercado Pago u otro). El stock se descuenta solo, en el libro de movimientos, y se guardan el precio y el costo del momento para la ganancia. Si falta stock de algún producto no se guarda nada. Apretar dos veces "Registrar venta" no la registra dos veces. Una venta se puede anular y el stock vuelve (una sola vez).
+- **Gastos:** lo que se paga con plata de La Faustina (bolsas, embalaje…), con fecha y cómo se pagó.
+- **Caja:** por mes, cuánto entró y cuánto queda en cada medio (efectivo y transferencia por separado), sumando ventas en local y pedidos web pagados y restando gastos. También muestra la ganancia de las ventas en local y el día por día.
 
 **Pedidos**
 

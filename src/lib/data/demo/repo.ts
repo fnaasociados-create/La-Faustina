@@ -35,7 +35,13 @@ import {
   CompraItem,
   CompraPago,
   CompraSummary,
+  CAJA_METHODS,
+  VENTA_CHANNELS,
+  type Gasto,
+  type VentaLocal,
+  type VentaLocalItem,
 } from "@/lib/types";
+import { diaAR, diaSiguiente } from "@/lib/caja";
 import { calcCompra, resumenCompra } from "@/lib/compras";
 import { qualifiesForFreeShipping } from "@/lib/shipping";
 import { StoreError, type AdminRepository, type StoreRepository, type VariantCost } from "@/lib/data/types";
@@ -72,6 +78,10 @@ type DemoData = {
   compra_items?: CompraItem[];
   compra_extras?: CompraExtra[];
   compra_pagos?: CompraPago[];
+  ventas_locales?: (Omit<VentaLocal, "items"> & { client_key: string })[];
+  venta_local_items?: VentaLocalItem[];
+  gastos?: Gasto[];
+  next_venta_local_number?: number;
 };
 
 type DemoPO = {
@@ -1390,6 +1400,120 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
           tracking_number: tracking.trim().slice(0, 80) || null, updated_at: nowIso(),
         });
       });
+    },
+
+    // ---------- Ventas en local, gastos y caja (mismas reglas que las funciones SQL) ----------
+    listVentasLocales: (from, to) =>
+      read((d) =>
+        (d.ventas_locales ?? [])
+          .filter((v) => v.sold_on >= from && v.sold_on <= to)
+          .sort((a, b) => b.sold_on.localeCompare(a.sold_on) || b.number - a.number)
+          .map(({ client_key: _k, ...v }): VentaLocal => {
+            void _k;
+            return { ...v, items: (d.venta_local_items ?? []).filter((i) => i.venta_id === v.id).sort((a, b) => a.sort_order - b.sort_order) };
+          }),
+      ),
+
+    createVentaLocal: async (input) => {
+      const actor = await opts.getActorEmail();
+      return write((d) => {
+        const key = input.client_key.trim().slice(0, 80);
+        if (key.length < 8) throw new StoreError("INVALID_ORDER", "Falta la clave de la venta. Recargá la página.");
+        const prev = (d.ventas_locales ?? []).find((v) => v.client_key === key);
+        if (prev) return { id: prev.id, number: prev.number, total: prev.total, repeated: true };
+        const today = diaAR(new Date());
+        const date = input.sold_on || today;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > diaSiguiente(today)) throw new StoreError("INVALID_ORDER", "Fecha inválida.");
+        if (!VENTA_CHANNELS.includes(input.channel)) throw new StoreError("INVALID_ORDER", "Canal inválido.");
+        if (!CAJA_METHODS.includes(input.payment_method)) throw new StoreError("INVALID_ORDER", "Elegí cómo se cobró.");
+        if (!input.items.length) throw new StoreError("INVALID_ORDER", "Agregá al menos un producto.");
+        if (input.items.length > 50) throw new StoreError("INVALID_ORDER", "Máximo 50 productos por venta.");
+
+        const id = randomUUID();
+        const number = d.next_venta_local_number ?? 1;
+        const items: VentaLocalItem[] = [];
+        let subtotal = 0;
+        let cost = 0;
+        input.items.forEach((line, n) => {
+          if (!Number.isInteger(line.qty) || line.qty < 1 || line.qty > 1000) throw new StoreError("INVALID_ORDER", `Cantidad inválida en el producto ${n + 1}.`);
+          const v = d.variants.find((x) => x.id === line.variant_id);
+          const p = v ? d.products.find((x) => x.id === v.product_id) : undefined;
+          if (!v || !p) throw new StoreError("INVALID_ORDER", `El producto ${n + 1} ya no existe.`);
+          const price = line.gift ? 0 : line.unit_price;
+          if (!Number.isInteger(price) || price < 0 || price > 1_000_000_000) throw new StoreError("INVALID_ORDER", `Precio inválido en el producto ${n + 1}.`);
+          const unitCost = d.variant_costs?.[v.id]?.cost ?? null;
+          const item: VentaLocalItem = {
+            id: randomUUID(), venta_id: id, variant_id: v.id,
+            product_name: (d.variants.filter((x) => x.product_id === p.id).length > 1 ? `${p.name} · ${v.name}` : p.name).slice(0, 200),
+            qty: line.qty, unit_price: price, is_gift: line.gift, unit_cost: unitCost, sort_order: n + 1,
+          };
+          applyMovement(d, {
+            variantId: v.id, qty: -line.qty, kind: "venta", refType: "venta_local", refId: id, key: `venta_local:${item.id}`,
+            note: `Venta en local #${number}${line.gift ? " (regalo)" : ""}`, actor,
+          });
+          items.push(item);
+          subtotal += line.qty * price;
+          cost += line.qty * (unitCost ?? 0);
+        });
+        if (!Number.isInteger(input.discount) || input.discount < 0 || input.discount > subtotal) {
+          throw new StoreError("INVALID_ORDER", "El descuento no puede ser mayor que la venta.");
+        }
+        (d.ventas_locales ??= []).push({
+          id, number, sold_on: date, channel: input.channel, payment_method: input.payment_method,
+          customer: input.customer.trim().slice(0, 120), note: input.note.trim().slice(0, 300),
+          subtotal, discount: input.discount, total: subtotal - input.discount, cost_total: cost,
+          status: "registrada", actor_email: actor, created_at: nowIso(), anulada_at: null, anulada_motivo: "", client_key: key,
+        });
+        (d.venta_local_items ??= []).push(...items);
+        d.next_venta_local_number = number + 1;
+        return { id, number, total: subtotal - input.discount, repeated: false };
+      });
+    },
+
+    anularVentaLocal: async (id, motivo) => {
+      const actor = await opts.getActorEmail();
+      return write((d) => {
+        const v = (d.ventas_locales ?? []).find((x) => x.id === id);
+        if (!v) throw new StoreError("NOT_FOUND", "No se encontró el registro.");
+        if (v.status === "anulada") throw new StoreError("INVALID_TRANSITION", "Esta venta ya está anulada.");
+        for (const i of (d.venta_local_items ?? []).filter((x) => x.venta_id === id && x.variant_id)) {
+          if (!d.variants.some((x) => x.id === i.variant_id)) continue;
+          applyMovement(d, { variantId: i.variant_id!, qty: i.qty, kind: "cancelacion", refType: "venta_local", refId: id, key: `venta_local_anulada:${i.id}`, note: `Venta en local #${v.number} anulada`, actor });
+        }
+        Object.assign(v, { status: "anulada", anulada_at: nowIso(), anulada_motivo: motivo.trim().slice(0, 300) });
+      });
+    },
+
+    listGastos: (from, to) =>
+      read((d) =>
+        (d.gastos ?? [])
+          .filter((g) => g.spent_on >= from && g.spent_on <= to)
+          .sort((a, b) => b.spent_on.localeCompare(a.spent_on) || b.created_at.localeCompare(a.created_at)),
+      ),
+
+    createGasto: async (input) => {
+      const actor = await opts.getActorEmail();
+      return write((d) => {
+        (d.gastos ??= []).push({ ...input, id: randomUUID(), actor_email: actor, created_at: nowIso() });
+      });
+    },
+
+    deleteGasto: (id) =>
+      write((d) => {
+        d.gastos = (d.gastos ?? []).filter((g) => g.id !== id);
+      }),
+
+    caja: async (from, to) => {
+      const [ventas, gastos] = await Promise.all([admin.listVentasLocales(from, to), admin.listGastos(from, to)]);
+      return read((d) => ({
+        ventas,
+        gastos,
+        web: d.orders
+          .filter((o) => o.payment_status === "pagado" && o.status !== "cancelado")
+          .filter((o) => { const dia = diaAR(o.created_at); return dia >= from && dia <= to; })
+          .map((o) => ({ total: o.total, payment_method: o.payment_method, created_at: o.created_at })),
+        pagos_proveedores: (d.compra_pagos ?? []).filter((p) => p.paid_at >= from && p.paid_at <= to).map((p) => ({ amount: p.amount, paid_at: p.paid_at })),
+      }));
     },
 
     listClaims: (filter = {}) =>
