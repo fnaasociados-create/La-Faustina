@@ -168,8 +168,8 @@ p {
   }
 }
 
-/* Encabezado: arriba lleva el cuero; al bajar, el cuero y los textos del menú se van
-   y quedan flotando solo el logo y los íconos (menú, búsqueda, carrito). */
+/* Encabezado: lleva el cuero siempre, también al bajar (así las fotos no se ven detrás del logo).
+   Al bajar se van los textos del menú y quedan el logo y los íconos (menú, búsqueda, carrito). */
 .encabezado::before {
   content: "";
   position: absolute;
@@ -179,11 +179,9 @@ p {
   background-image: linear-gradient(rgb(22 13 7 / 0.5), rgb(22 13 7 / 0.5)), url("/textura-cuero.jpg");
   background-size: auto, 640px 640px;
 }
-@keyframes encabezado-sin-fondo { to { opacity: 0; } }
 @keyframes encabezado-ocultar { to { opacity: 0; visibility: hidden; } }
 @keyframes encabezado-sombra { to { filter: drop-shadow(0 1px 6px rgb(0 0 0 / 0.6)); } }
 @supports (animation-timeline: scroll()) {
-  .encabezado::before,
   .encabezado .se-oculta,
   .encabezado .flota {
     animation-timing-function: linear;
@@ -191,7 +189,6 @@ p {
     animation-timeline: scroll(root);
     animation-range: 0 120px;
   }
-  .encabezado::before { animation-name: encabezado-sin-fondo; }
   .encabezado .se-oculta { animation-name: encabezado-ocultar; }
   .encabezado .flota { animation-name: encabezado-sombra; }
 }

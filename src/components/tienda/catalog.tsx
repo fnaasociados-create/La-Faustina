@@ -44,7 +44,7 @@ export function Catalog({
         <h1 className="text-[22px] font-semibold">{title}</h1>
       </header>
 
-      <div className="sticky top-16 z-30 -mx-5 mt-8 bg-negro/90 px-5 py-3 backdrop-blur-xl sm:-mx-8 sm:px-8">
+      <div className="sticky top-16 z-30 -mx-5 mt-8 bg-negro px-5 py-3 sm:-mx-8 sm:px-8">
         <div className="flex flex-col gap-3 md:flex-row md:items-center">
           <nav aria-label="Filtrar por categoría" className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5 md:mx-0 md:px-0">
             <Link href="/productos" className={chip(!activeCategory)} aria-current={!activeCategory ? "page" : undefined}>Todo</Link>
