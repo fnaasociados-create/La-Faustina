@@ -35,8 +35,8 @@ const pages: Record<string, { title: string; body: (s: StoreSettings) => React.R
         <h2>Revocación</h2>
         <p>Tenés derecho a revocar la compra dentro de los 10 días corridos desde la entrega del producto, sin dar motivos, conforme al art. 34 de la Ley 24.240 de Defensa del Consumidor. Podés hacerlo desde el Botón de arrepentimiento. El producto tiene que volver sin uso y en el mismo estado en que lo recibiste. Los gastos de devolución quedan a nuestro cargo y te devolvemos lo que pagaste.</p>
         <h2>Garantía y cambios</h2>
-        <p>Todos los productos tienen la garantía legal de 6 meses desde la entrega por defectos o fallas (art. 11, Ley 24.240).</p>
-        <p>Si un producto llega con un defecto o falla dentro de ese plazo, escribinos con tu número de pedido y fotos del problema. Podés pedir que lo reparemos, que lo cambiemos por otro igual o que te devolvamos lo que pagaste, y nos hacemos cargo del envío.</p>
+        <p>Todos los productos tienen garantía por defectos o fallas de fabricación, en los términos de la Ley 24.240 de Defensa del Consumidor.</p>
+        <p>Si un producto tiene un defecto o una falla, escribinos con tu número de pedido y fotos del problema. Podés pedir que lo reparemos, que lo cambiemos por otro igual o que te devolvamos lo que pagaste, y nos hacemos cargo del envío.</p>
         <p>Las vetas, diferencias de color y marcas propias de materiales naturales como la madera, la calabaza o el cuero no son defectos.</p>
         <p>Fuera de los 10 días del derecho de arrepentimiento, no hacemos cambios por gusto, color o modelo: solo por defecto del producto.</p>
       </>
