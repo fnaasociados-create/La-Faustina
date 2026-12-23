@@ -409,6 +409,9 @@ export async function createSupabaseRepos(): Promise<{ store: StoreRepository; a
     async updateCompra(id, input) {
       check(await sb.from("compras").update({ ...input, updated_at: new Date().toISOString() }).eq("id", id));
     },
+    async setCompraSupplier(id, input) {
+      check(await sb.from("compras").update({ ...input, updated_at: new Date().toISOString() }).eq("id", id).neq("status", "recibido"));
+    },
     async deleteCompra(id) {
       check(await sb.from("compras").delete().eq("id", id));
     },

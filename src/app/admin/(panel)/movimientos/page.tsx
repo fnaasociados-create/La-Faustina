@@ -57,7 +57,6 @@ export default async function MovimientosPage({ searchParams }: PageProps<"/admi
                 <td className="px-4 py-2.5 text-xs text-carbon-500">
                   {[m.note, m.actor_email ?? (m.kind === "venta" && m.ref_type === "order" ? "cliente (web)" : null)].filter(Boolean).join(" · ")}
                   {m.ref_type === "order" && m.ref_id && <> · <Link href={`/admin/pedidos/${m.ref_id}`} className="text-cuero hover:underline">ver pedido</Link></>}
-                  {m.ref_type === "purchase_order" && m.ref_id && <> · <Link href={`/admin/compras/${m.ref_id}`} className="text-cuero hover:underline">ver compra</Link></>}
                   {m.ref_type === "venta_local" && <> · <Link href="/admin/ventas-local" className="text-cuero hover:underline">ver ventas</Link></>}
                   {m.ref_type === "compra" && m.ref_id && <> · <Link href={`/admin/mis-compras/${m.ref_id}`} className="text-cuero hover:underline">ver compra</Link></>}
                 </td>

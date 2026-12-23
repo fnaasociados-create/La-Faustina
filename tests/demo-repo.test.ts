@@ -228,3 +228,19 @@ describe("compras conectadas con cada proveedor (demo)", () => {
     expect(offers[0].last_bought_at).toBeTruthy();
   });
 });
+
+describe("pedido sin proveedor (demo)", () => {
+  it("se le puede elegir proveedor mientras no llegó, y después no", async () => {
+    const a = repos.admin;
+    const sup = await a.createSupplier({
+      name: "Prov tarde", kind: "proveedor", shipping_cost: null, commercial_terms: "", warranty: "", contact_name: "",
+      whatsapp: "", email: "", city: "", province: "", cuit: "", payment_terms: "", lead_time_days: null,
+      min_order: "", rating: null, notes: "", active: true,
+    });
+    const id = await a.createCompra({ name: "Viejo", supplier_id: null, supplier_name: "", supplier_phone: "" });
+    await a.setCompraSupplier(id, { supplier_id: sup.id, supplier_name: "Prov tarde", supplier_phone: "" });
+    expect((await a.getCompra(id))?.supplier_id).toBe(sup.id);
+    await a.receiveCompra(id);
+    await expect(a.setCompraSupplier(id, { supplier_id: null, supplier_name: "", supplier_phone: "" })).rejects.toThrow(/ya llegó/);
+  });
+});

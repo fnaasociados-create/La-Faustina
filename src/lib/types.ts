@@ -537,6 +537,8 @@ export type CompraDetail = Compra & { items: CompraItem[]; extras: CompraExtra[]
 export type CompraSummary = Compra & { items: number; units: number; total_cost: number; total_sale: number; paid: number };
 
 export type CompraUpdate = Pick<Compra, "name" | "status" | "note" | "delivery_method" | "expected_at" | "shipped_at" | "tracking">;
+/** Elegir el proveedor de un pedido que no lo tenía (así se conecta con sus precios). */
+export type CompraSupplierUpdate = Pick<Compra, "supplier_id" | "supplier_name" | "supplier_phone">;
 export type CompraCreate = Pick<Compra, "name" | "supplier_id" | "supplier_name" | "supplier_phone">;
 
 // ---------- Ventas en local, gastos y caja ----------

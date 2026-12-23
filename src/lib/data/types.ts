@@ -34,6 +34,7 @@ import type {
   CompraExtra,
   CompraPago,
   CompraUpdate,
+  CompraSupplierUpdate,
   CompraItemInput,
   CompraSummary,
   CajaData,
@@ -130,6 +131,7 @@ export interface AdminRepository {
   getCompra(id: string): Promise<CompraDetail | null>;
   createCompra(input: CompraCreate): Promise<string>;
   updateCompra(id: string, input: CompraUpdate): Promise<void>;
+  setCompraSupplier(id: string, input: CompraSupplierUpdate): Promise<void>;
   /** Llegó el pedido: suma al stock los productos pedidos (una sola vez). Devuelve unidades sumadas. */
   receiveCompra(id: string): Promise<number>;
   deleteCompra(id: string): Promise<void>;
