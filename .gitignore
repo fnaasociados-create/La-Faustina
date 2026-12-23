@@ -53,3 +53,10 @@ next-env.d.ts
 
 # archivo generado por herramientas de desarrollo
 AGENTS.md
+
+# Cloudflare (OpenNext)
+/.open-next/
+/.wrangler/
+.dev.vars*
+!.dev.vars.example
+cloudflare-env.d.ts

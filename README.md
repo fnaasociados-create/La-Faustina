@@ -52,7 +52,11 @@ Solo funciona en desarrollo. Los productos de prueba están marcados como **DEMO
 
 Con Supabase configurado, el modo DEMO se desactiva automáticamente.
 
-## 3. Comandos
+## 3. Publicar
+
+Se publica en **Cloudflare Workers** (plan gratis), con la tienda y el panel en direcciones separadas. Paso a paso en [DEPLOY_CLOUDFLARE.md](DEPLOY_CLOUDFLARE.md).
+
+## 3.1 Comandos
 
 | Comando | Qué hace |
 |---|---|
@@ -61,6 +65,8 @@ Con Supabase configurado, el modo DEMO se desactiva automáticamente.
 | `npm run typecheck` | Chequeo de tipos |
 | `npm run lint` | ESLint |
 | `npm run build` | Build de producción (requiere Supabase, o `TIENDA_DEMO=1` solo para probar) |
+| `npm run cf:preview` | Arma la web como en Cloudflare y la abre en local |
+| `npm run deploy` | Publica en Cloudflare desde la computadora (normalmente lo hace Cloudflare solo al aceptar un cambio en GitHub) |
 | `npm run seed:sql` | Regenera `supabase/seed.sql` (categorías) y `tests/fixtures/demo-products.sql` desde `src/lib/data/demo/seed.ts` |
 
 ## 4. Cómo funciona
