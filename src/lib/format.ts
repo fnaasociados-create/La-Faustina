@@ -133,3 +133,14 @@ export function formatDate(isoOrDate: string): string {
   const [y, m, d] = isoOrDate.slice(0, 10).split("-");
   return y && m && d ? `${d}/${m}/${y}` : isoOrDate;
 }
+
+/**
+ * Enlace al perfil de Instagram. Acepta "@usuario", "usuario" o el enlace del perfil.
+ * Devuelve null si está vacío o no parece un usuario válido.
+ */
+export function instagramLink(value: string): string | null {
+  const v = value.trim();
+  if (!v) return null;
+  const m = /^(?:(?:https?:\/\/)?(?:www\.)?instagram\.com\/)?@?([A-Za-z0-9._]{1,30})\/?$/.exec(v);
+  return m ? `https://www.instagram.com/${m[1]}/` : null;
+}

@@ -4,15 +4,22 @@ import { container } from "@/components/ui/styles";
 import { VerArticulos } from "@/components/tienda/ver-articulos";
 import { SelloCircular } from "@/components/marca/sellos";
 import { MARCA_ID } from "@/components/ui/logo";
+import { getStore } from "@/lib/data";
+import { ProductGrid } from "@/components/tienda/product-card";
 
 /**
- * Inicio: una sola pantalla, sin desplazamiento. Solo la foto de campo con el título.
- * Para recorrer la tienda se usa el menú del encabezado.
- * (La clase `solo-portada` oculta el pie y el scroll en esta página: ver globals.css.)
+ * Inicio: la foto de campo con el título ocupa la primera pantalla, igual que antes.
+ * Debajo, una franja con hasta 4 productos destacados: se eligen en el panel con
+ * "Destacado en el inicio". Si no hay ninguno marcado, se muestran los primeros del catálogo.
+ * (Si no hay productos publicados, queda solo la portada: la clase `solo-portada` oculta el pie y el scroll, ver globals.css.)
  */
-export default function Home() {
+export default async function Home() {
+  const store = await getStore();
+  let destacados = await store.listProducts({ featured: true, limit: 4 });
+  if (destacados.length === 0) destacados = await store.listProducts({ limit: 4 });
   return (
-    <div className="solo-portada relative isolate h-[calc(100svh-4rem)] min-h-[480px] overflow-hidden bg-cuero-900">
+    <>
+    <div className={`${destacados.length === 0 ? "solo-portada " : ""}relative isolate h-[calc(100svh-4rem)] min-h-[480px] overflow-hidden bg-cuero-900">
       <div aria-hidden className="absolute inset-0 -z-20">
         <Image
           src="/portada-caballos.jpg"
@@ -53,5 +60,18 @@ export default function Home() {
         Botón de arrepentimiento
       </Link>
     </div>
+
+    {destacados.length > 0 && (
+      <section aria-labelledby="titulo-destacados" className={`${container} pb-8 pt-16 sm:pt-20`}>
+        <div className="mb-8 flex items-baseline justify-between gap-4">
+          <h2 id="titulo-destacados" className="text-[22px] font-semibold">Destacados</h2>
+          <Link href="/productos" className="text-[13px] text-crudo-100/70 underline underline-offset-4 hover:text-crudo-100">
+            Ver todo el catálogo
+          </Link>
+        </div>
+        <ProductGrid products={destacados} dark />
+      </section>
+    )}
+    </>
   );
 }

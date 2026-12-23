@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { centsToInput, formatOrderNumber, formatPrice, normalizeSearch, parsePriceToCents, searchTerms, slugify } from "@/lib/format";
+import { centsToInput, formatOrderNumber, formatPrice, instagramLink, normalizeSearch, parsePriceToCents, searchTerms, slugify } from "@/lib/format";
 
 describe("precios", () => {
   it.each([
@@ -36,4 +36,16 @@ describe("búsqueda y slugs", () => {
     expect(searchTerms("a mate% _calabaza")).toEqual(["mate", "calabaza"]);
   });
   it("genera slugs", () => expect(slugify("Matera de Cuero Ñ — Edición 2")).toBe("matera-de-cuero-n-edicion-2"));
+});
+
+describe("instagram", () => {
+  it.each([
+    ["@la.faustina", "https://www.instagram.com/la.faustina/"],
+    ["lafaustina", "https://www.instagram.com/lafaustina/"],
+    ["https://www.instagram.com/lafaustina/", "https://www.instagram.com/lafaustina/"],
+    ["", null],
+    ["no es un usuario", null],
+  ])("%s", (value, expected) => {
+    expect(instagramLink(value)).toBe(expected);
+  });
 });

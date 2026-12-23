@@ -38,6 +38,12 @@ describe("catálogo demo", () => {
     expect(cats.map((c) => c.name)).toEqual(["Mates", "Materas", "Yerberas", "Cuchillos", "Artículos de cuero"]);
   });
 
+  it("no muestra en la tienda una categoría sin productos", async () => {
+    await repos.admin.createCategory({ name: "Ponchos", slug: "", description: "", sort_order: 9, active: true });
+    expect((await repos.admin.listCategories()).some((c) => c.name === "Ponchos")).toBe(true);
+    expect((await repos.store.listCategories()).some((c) => c.name === "Ponchos")).toBe(false);
+  });
+
   it("todos los productos semilla son DEMO", async () => {
     const all = await repos.store.listProducts({});
     expect(all.length).toBe(10);

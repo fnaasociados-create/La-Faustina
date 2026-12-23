@@ -9,7 +9,7 @@ function PrecioDestacado({ value, compareAt, from, dark }: { value: number | nul
   if (value === null) return <span className={`text-sm ${tenue}`}>Sin precio</span>;
   const numero = (cents: number) => formatPrice(cents).replace(/^\$\s?/, "");
   return (
-    <span className="flex shrink-0 flex-col items-end leading-none">
+    <span className="flex shrink-0 flex-col items-start leading-none sm:items-end">
       <span className={`whitespace-nowrap text-[16px] font-medium tabular-nums ${dark ? "text-crudo-100" : "text-carbon"}`}>
         {from && <span className={`mr-1.5 text-[12px] font-normal ${tenue}`}>desde</span>}
         $ {numero(value)}
@@ -37,8 +37,8 @@ export function ProductCard({ product, priority = false, headingLevel = 3, dark 
           </div>
         )}
       </div>
-      <div className="flex items-start justify-between gap-4 px-1 pt-4">
-        <Heading className={`font-display text-[17px] font-medium leading-snug ${dark ? "text-crudo-100/90 group-hover:text-crudo-100" : "text-carbon group-hover:text-cuero"}`}>
+      <div className="flex flex-col gap-1.5 px-1 pt-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4 sm:pt-4">
+        <Heading className={`font-display text-[15px] font-medium leading-snug sm:text-[17px] ${dark ? "text-crudo-100/90 group-hover:text-crudo-100" : "text-carbon group-hover:text-cuero"}`}>
           {product.name}
         </Heading>
         <PrecioDestacado value={product.min_price} compareAt={range ? null : product.compare_at_price} from={range} dark={dark} />
@@ -49,7 +49,7 @@ export function ProductCard({ product, priority = false, headingLevel = 3, dark 
 
 export function ProductGrid({ products, columns = 4, headingLevel = 3, dark = false }: { products: Card[]; columns?: 3 | 4; headingLevel?: 2 | 3; dark?: boolean }) {
   return (
-    <div className={`grid grid-cols-1 gap-x-6 gap-y-12 sm:grid-cols-2 ${columns === 3 ? "lg:grid-cols-3" : "lg:grid-cols-4"}`}>
+    <div className={`grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-6 sm:gap-y-12 ${columns === 3 ? "lg:grid-cols-3" : "lg:grid-cols-4"}`}>
       {products.map((p, i) => (
         <div key={p.id} className="reveal">
           <ProductCard product={p} priority={i < 2} headingLevel={headingLevel} dark={dark} />

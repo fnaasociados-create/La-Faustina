@@ -159,10 +159,14 @@ export async function createSupabaseRepos(): Promise<{ store: StoreRepository; a
   const visible = (p: RawProduct) => p.active && (!p.category_id || (p.category !== null && p.category.active));
 
   const store: StoreRepository = {
+    // Solo las categorías con al menos un producto publicado, para no mostrar secciones vacías.
     async listCategories() {
-      return check(
-        await sb.from("categories").select(CATEGORY_FIELDS).eq("active", true).order("sort_order"),
-      ) as Category[];
+      const [categories, products] = await Promise.all([
+        sb.from("categories").select(CATEGORY_FIELDS).eq("active", true).order("sort_order"),
+        sb.from("products").select("category_id").eq("active", true).not("category_id", "is", null),
+      ]);
+      const withProducts = new Set((check(products) as { category_id: string }[]).map((p) => p.category_id));
+      return (check(categories) as Category[]).filter((c) => withProducts.has(c.id));
     },
 
     async getCategoryBySlug(slug) {

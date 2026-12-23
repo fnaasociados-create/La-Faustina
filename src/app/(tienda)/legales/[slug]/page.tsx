@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { getStore } from "@/lib/data";
 import { site } from "@/config/site";
 import type { StoreSettings } from "@/lib/types";
+import { mercadoPagoConfigured } from "@/lib/payments/mercadopago";
 
 /**
  * Textos legales BASE. Deben ser revisados por un profesional y completados
@@ -22,7 +23,7 @@ const pages: Record<string, { title: string; body: (s: StoreSettings) => React.R
           {s.business_address || PENDIENTE("domicilio comercial")}.
         </p>
         <h2>Precios y pago</h2>
-        <p>Los precios están expresados en pesos argentinos. Los medios de pago disponibles son Mercado Pago y transferencia bancaria. El pedido se confirma una vez acreditado el pago.</p>
+        <p>Los precios están expresados en pesos argentinos. {mercadoPagoConfigured() ? "Los medios de pago disponibles son Mercado Pago y transferencia bancaria." : "El medio de pago disponible es la transferencia bancaria."} El pedido se confirma una vez acreditado el pago.</p>
         <h2>Stock</h2>
         <p>Al registrar el pedido reservamos el stock. Si el pago no se recibe en el plazo informado, el pedido podrá cancelarse y el stock liberarse. {PENDIENTE("plazo para transferir")}</p>
         <h2>Entregas</h2>

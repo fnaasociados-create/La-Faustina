@@ -409,8 +409,13 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
   }
 
   const store: StoreRepository = {
+    // Solo las categorías con al menos un producto visible, para no mostrar secciones vacías.
     listCategories: () =>
-      read((d) => d.categories.filter((c) => c.active).sort((a, b) => a.sort_order - b.sort_order)),
+      read((d) =>
+        d.categories
+          .filter((c) => c.active && d.products.some((p) => p.category_id === c.id && isVisible(d, p)))
+          .sort((a, b) => a.sort_order - b.sort_order),
+      ),
 
     getCategoryBySlug: (slug) => read((d) => d.categories.find((c) => c.slug === slug && c.active) ?? null),
 

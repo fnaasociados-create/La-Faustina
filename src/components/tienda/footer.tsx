@@ -4,6 +4,7 @@ import type { Category, StoreSettings } from "@/lib/types";
 import { container } from "@/components/ui/styles";
 import { Logo, MARCA_ID } from "@/components/ui/logo";
 import { SelloCircular } from "@/components/marca/sellos";
+import { instagramLink, whatsappLink } from "@/lib/format";
 
 export function Footer({ categories, settings }: { categories: Category[]; settings: StoreSettings }) {
   const business = [settings.business_legal_name, settings.business_cuit && `CUIT ${settings.business_cuit}`, settings.business_address]
@@ -11,6 +12,8 @@ export function Footer({ categories, settings }: { categories: Category[]; setti
     .join(" · ");
   const head = "rotulo mb-4 text-crudo-100/55";
   const link = "text-crudo-100/75 transition-colors hover:text-crudo-100";
+  const wa = whatsappLink(settings.contact_whatsapp, "");
+  const ig = instagramLink(settings.contact_instagram);
 
   return (
     <footer className="bg-negro-800 text-crudo-100">
@@ -44,8 +47,25 @@ export function Footer({ categories, settings }: { categories: Category[]; setti
         <div>
           <h2 className={head}>Contacto</h2>
           <ul className="space-y-2.5 text-sm text-crudo-100/75">
-            {settings.contact_whatsapp && <li>WhatsApp {settings.contact_whatsapp}</li>}
-            {settings.contact_email && <li>{settings.contact_email}</li>}
+            {settings.contact_whatsapp && (
+              <li>
+                {wa ? (
+                  <a href={wa} target="_blank" rel="noopener noreferrer" className={link}>WhatsApp {settings.contact_whatsapp}</a>
+                ) : (
+                  <>WhatsApp {settings.contact_whatsapp}</>
+                )}
+              </li>
+            )}
+            {ig && (
+              <li>
+                <a href={ig} target="_blank" rel="noopener noreferrer" className={link}>Instagram</a>
+              </li>
+            )}
+            {settings.contact_email && (
+              <li>
+                <a href={`mailto:${settings.contact_email}`} className={link}>{settings.contact_email}</a>
+              </li>
+            )}
             {settings.pickup_address && <li>Retiro: {settings.pickup_address}</li>}
             {!settings.contact_whatsapp && !settings.contact_email && <li>Datos de contacto pendientes de carga.</li>}
           </ul>

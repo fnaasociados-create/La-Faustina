@@ -8,8 +8,17 @@ import "./globals.css";
 const marca = localFont({ src: "./fonts/cinzel-latin-600-normal.woff2", weight: "600", variable: "--font-cinzel", display: "swap" });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(site.url),
   title: { default: `${site.name} — ${site.tagline}`, template: `%s · ${site.name}` },
   description: site.description,
+  // Vista previa al compartir un link (WhatsApp, Instagram, Facebook): por defecto, la foto de portada.
+  openGraph: {
+    type: "website",
+    locale: "es_AR",
+    siteName: site.name,
+    images: [{ url: "/portada-caballos.jpg", width: 1920, height: 1255, alt: site.name }],
+  },
+  twitter: { card: "summary_large_image" },
 };
 
 export const viewport: Viewport = {
