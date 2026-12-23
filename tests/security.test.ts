@@ -33,7 +33,7 @@ describe("anti acaparamiento", () => {
     await expect(repos.store.createOrder(order("a@x.com"))).resolves.toBeTruthy();
   });
 
-  it("cancela impagos de más de 48 h y devuelve el stock", async () => {
+  it("cancela impagos vencidos y devuelve el stock", async () => {
     await repos.store.createOrder(order("c@x.com"));
     const file = path.join(dir, "demo-db.json");
     const data = JSON.parse(await readFile(file, "utf8"));

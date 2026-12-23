@@ -4,6 +4,7 @@ import { getStore } from "@/lib/data";
 import { site } from "@/config/site";
 import type { StoreSettings } from "@/lib/types";
 import { mercadoPagoConfigured } from "@/lib/payments/mercadopago";
+import { HORAS_PARA_PAGAR } from "@/config/pagos";
 
 /**
  * Textos legales BASE. Deben ser revisados por un profesional y completados
@@ -19,19 +20,24 @@ const pages: Record<string, { title: string; body: (s: StoreSettings) => React.R
         <p>Estos términos regulan las compras realizadas en {site.name}. Al confirmar un pedido, aceptás estas condiciones.</p>
         <h2>Proveedor</h2>
         <p>
-          {s.business_legal_name || PENDIENTE("razón social")} · CUIT {s.business_cuit || PENDIENTE("CUIT")} · Domicilio:{" "}
-          {s.business_address || PENDIENTE("domicilio comercial")}.
+          {s.business_legal_name || site.name}
+          {s.business_cuit ? <> · CUIT {s.business_cuit}</> : null}
+          {s.business_address ? <> · Domicilio: {s.business_address}</> : <> · Brandsen, Buenos Aires</>}.
+          {s.contact_email || s.contact_whatsapp ? <> Contacto: {[s.contact_email, s.contact_whatsapp && `WhatsApp ${s.contact_whatsapp}`].filter(Boolean).join(" · ")}.</> : null}
         </p>
         <h2>Precios y pago</h2>
         <p>Los precios están expresados en pesos argentinos. {mercadoPagoConfigured() ? "Los medios de pago disponibles son Mercado Pago y transferencia bancaria." : "El medio de pago disponible es la transferencia bancaria."} El pedido se confirma una vez acreditado el pago.</p>
         <h2>Stock</h2>
-        <p>Al registrar el pedido reservamos el stock. Si el pago no se recibe en el plazo informado, el pedido podrá cancelarse y el stock liberarse. {PENDIENTE("plazo para transferir")}</p>
+        <p>Al registrar el pedido reservamos el stock. Tenés {HORAS_PARA_PAGAR} horas desde que hacés el pedido para transferir y mandarnos el comprobante. Si en ese plazo no recibimos el pago, el pedido se cancela automáticamente y el stock se libera.</p>
         <h2>Entregas</h2>
         <p>Podés retirar en Brandsen (Buenos Aires) sin costo o pedir envío a domicilio a todo el país por Correo Argentino. El costo del envío se calcula según el código postal de destino y se muestra antes de confirmar la compra; el envío es gratis cuando la compra supera el monto informado en la tienda.</p>
         <h2>Revocación</h2>
-        <p>Tenés derecho a revocar la compra dentro de los 10 días corridos desde la entrega del producto, conforme al art. 34 de la Ley 24.240 de Defensa del Consumidor. Podés hacerlo desde el Botón de arrepentimiento.</p>
+        <p>Tenés derecho a revocar la compra dentro de los 10 días corridos desde la entrega del producto, sin dar motivos, conforme al art. 34 de la Ley 24.240 de Defensa del Consumidor. Podés hacerlo desde el Botón de arrepentimiento. El producto tiene que volver sin uso y en el mismo estado en que lo recibiste. Los gastos de devolución quedan a nuestro cargo y te devolvemos lo que pagaste.</p>
         <h2>Garantía y cambios</h2>
-        <p>{PENDIENTE("política de cambios y garantía")}</p>
+        <p>Todos los productos tienen la garantía legal de 6 meses desde la entrega por defectos o fallas (art. 11, Ley 24.240).</p>
+        <p>Si un producto llega con un defecto o falla dentro de ese plazo, escribinos con tu número de pedido y fotos del problema. Podés pedir que lo reparemos, que lo cambiemos por otro igual o que te devolvamos lo que pagaste, y nos hacemos cargo del envío.</p>
+        <p>Las vetas, diferencias de color y marcas propias de materiales naturales como la madera, la calabaza o el cuero no son defectos.</p>
+        <p>Fuera de los 10 días del derecho de arrepentimiento, no hacemos cambios por gusto, color o modelo: solo por defecto del producto.</p>
       </>
     ),
   },

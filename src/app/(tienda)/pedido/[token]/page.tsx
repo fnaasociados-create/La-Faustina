@@ -18,6 +18,7 @@ import { ClearCart } from "@/components/tienda/clear-cart";
 import { Badge } from "@/components/ui/badges";
 import { CopyButton } from "@/components/ui/copy-button";
 import { btn } from "@/components/ui/styles";
+import { HORAS_PARA_PAGAR } from "@/config/pagos";
 
 export const metadata: Metadata = { title: "Tu pedido", robots: { index: false, follow: false } };
 
@@ -81,7 +82,7 @@ export default async function PedidoPage({ params, searchParams }: PageProps<"/p
           {mpProblem && <p className="mt-4 rounded-[3px] bg-punzo/[0.12] p-4 text-[15px]" role="alert">{mpProblem}</p>}
           <a href={`/pedido/${token}/pagar`} className={`${btn.claro} mt-6 w-full`}>Ir a pagar</a>
           <p className="mt-4 text-sm text-crudo-100/60">
-            Si ya pagaste, puede demorar unos minutos en verse acá. El link de pago vence a las 48 horas: después el pedido se cancela y el stock se libera.
+            Si ya pagaste, puede demorar unos minutos en verse acá. El link de pago vence a las {HORAS_PARA_PAGAR} horas: después el pedido se cancela y el stock se libera.
           </p>
         </section>
       )}
@@ -129,7 +130,7 @@ export default async function PedidoPage({ params, searchParams }: PageProps<"/p
             )}
           </div>
           <p className="mt-4 text-sm text-crudo-100/60">
-            El pago no está confirmado hasta que lo verifiquemos en nuestra cuenta. Si no se acredita en 48 horas, el pedido se cancela y el stock se libera.
+            Tenés {HORAS_PARA_PAGAR} horas desde que hiciste el pedido para transferir y mandarnos el comprobante. Si en ese plazo no recibimos el pago, el pedido se cancela y el stock se libera.
           </p>
         </section>
       )}
