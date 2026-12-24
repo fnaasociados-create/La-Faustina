@@ -35,6 +35,8 @@ export const SECTIONS = [
     tabs: [
       { href: "/admin/productos", label: "Productos" },
       { href: "/admin/comparar", label: "Comparar proveedores" },
+      { href: "/admin/movimientos", label: "Movimientos de stock" },
+      { href: "/admin/categorias", label: "Categorías" },
     ],
   },
   {
@@ -45,15 +47,7 @@ export const SECTIONS = [
       { href: "/admin/proveedores", label: "Proveedores" },
     ],
   },
-  {
-    href: "/admin/configuracion",
-    label: "Configuración",
-    tabs: [
-      { href: "/admin/configuracion", label: "Tienda" },
-      { href: "/admin/categorias", label: "Categorías" },
-      { href: "/admin/movimientos", label: "Movimientos de stock" },
-    ],
-  },
+  { href: "/admin/configuracion", label: "Configuración", tabs: [] },
 ];
 
 const under = (pathname: string, href: string) => pathname === href || pathname.startsWith(`${href}/`);

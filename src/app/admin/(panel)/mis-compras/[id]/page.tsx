@@ -25,6 +25,8 @@ import {
   updateCompraItemAction,
 } from "@/app/admin/actions";
 import { btn, field } from "@/components/ui/styles";
+import { METHOD_LABEL } from "@/lib/caja";
+import { CAJA_METHODS } from "@/lib/types";
 
 export const metadata = { title: "Pedido a proveedor" };
 
@@ -259,7 +261,7 @@ export default async function CompraPage({ params }: PageProps<"/admin/mis-compr
                 {compra.pagos.map((p) => (
                   <li key={p.id} className="flex items-center justify-between gap-2 py-2">
                     <span>
-                      {fechaCorta(p.paid_at)}
+                      {fechaCorta(p.paid_at)} <span className="text-xs text-carbon-500">· {METHOD_LABEL[p.payment_method]}</span>
                       {p.note && <span className="block text-xs text-carbon-500">{p.note}</span>}
                     </span>
                     <span className="flex items-center gap-2 tabular-nums">
@@ -275,7 +277,11 @@ export default async function CompraPage({ params }: PageProps<"/admin/mis-compr
                 <input name="amount" required inputMode="decimal" placeholder="$ monto" aria-label="Monto pagado" className={field} />
                 <input name="paid_at" type="date" defaultValue={hoyAR()} aria-label="Fecha del pago" className={field} />
               </div>
-              <input name="note" maxLength={200} placeholder="Nota (seña, saldo, transferencia…)" aria-label="Nota" className={field} />
+              <select name="payment_method" defaultValue="transferencia" aria-label="Cómo se pagó" className={field}>
+                {CAJA_METHODS.map((m) => <option key={m} value={m}>{METHOD_LABEL[m]}</option>)}
+              </select>
+              <input name="note" maxLength={200} placeholder="Nota (seña, saldo…)" aria-label="Nota" className={field} />
+              <p className="text-xs text-carbon-500">Se resta de la caja de ese medio el día del pago.</p>
               <SubmitButton variant="secondary" className="w-full">+ Registrar pago</SubmitButton>
             </ActionForm>
           </section>

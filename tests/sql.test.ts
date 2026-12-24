@@ -63,6 +63,7 @@ beforeAll(async () => {
   await db.exec(readFileSync("supabase/migrations/20261223010000_combos.sql", "utf8"));
   await db.exec(readFileSync("supabase/migrations/20261224000000_clientes.sql", "utf8"));
   await db.exec(readFileSync("supabase/migrations/20261224010000_compras_proveedor.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261225000000_pagos_proveedor_medio.sql", "utf8"));
   await db.exec(readFileSync("supabase/seed.sql", "utf8"));
   await db.exec(readFileSync("tests/fixtures/demo-products.sql", "utf8"));
   await db.exec(`update private.server_config set key_hash = encode(sha256(convert_to('${KEY}', 'UTF8')), 'hex')`);
@@ -468,6 +469,10 @@ describe("compras por proveedor (SQL)", () => {
     await as("authenticated", ADMIN, () => db.query(`insert into compra_extras (compra_id, label, amount, mode) values ($1, 'Envío', 8000, 'prorratear'), ($1, 'Caja', 5000, 'unico')`, [id]));
     await as("authenticated", ADMIN, () => db.query(`insert into compra_pagos (compra_id, amount) values ($1, 10000)`, [id]));
     await expect(as("anon", null, () => db.query(`select * from compra_pagos`))).rejects.toThrow();
+    // Sin medio de pago queda como transferencia; un medio inventado se rechaza.
+    const medio = await db.query<{ payment_method: string }>(`select payment_method from compra_pagos where compra_id = $1`, [id]);
+    expect(medio.rows[0].payment_method).toBe("transferencia");
+    await expect(as("authenticated", ADMIN, () => db.query(`insert into compra_pagos (compra_id, amount, payment_method) values ($1, 100, 'cheque')`, [id]))).rejects.toThrow();
     const r = await as("authenticated", ADMIN, () => db.query<{ admin_receive_compra: number }>(`select admin_receive_compra($1)`, [id]));
     expect(r.rows[0].admin_receive_compra).toBe(3);
     const cost = async (v: string) => (await db.query<{ cost: number }>(`select cost from variant_costs where variant_id = $1`, [v])).rows[0]?.cost;

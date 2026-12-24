@@ -30,7 +30,7 @@ export default async function CajaPage({ searchParams }: Props) {
     <>
       <PageHeader
         title="Caja"
-        description="Cuánto entró y salió en el mes, separado en efectivo y transferencia."
+        description="Lo que entró y salió en el mes (ventas, gastos y pagos a proveedores), por medio de pago."
         actions={<MesNav mes={mes} base="/admin/caja" />}
       />
       {falta || !data ? (
@@ -45,7 +45,7 @@ export default async function CajaPage({ searchParams }: Props) {
 function Resumen({ data }: { data: CajaData }) {
   const r = resumenCaja(data);
   // Medios sin movimiento en el mes no se muestran (salvo efectivo y transferencia, siempre).
-  const medios = CAJA_METHODS.filter((m) => m === "efectivo" || m === "transferencia" || r.entradas[m] || r.gastos[m]);
+  const medios = CAJA_METHODS.filter((m) => m === "efectivo" || m === "transferencia" || r.entradas[m] || r.gastos[m] || r.compras[m]);
 
   return (
     <>
@@ -60,49 +60,45 @@ function Resumen({ data }: { data: CajaData }) {
             <p className="text-xs uppercase tracking-wide text-carbon-500">{METHOD_LABEL[m]}</p>
             <p className={`mt-2 font-display text-3xl font-semibold tabular-nums ${r.saldo[m] < 0 ? "text-punzo" : ""}`}>{formatPrice(r.saldo[m])}</p>
             <p className="mt-2 text-xs text-carbon-500">
-              Entró {formatPrice(r.entradas[m])} · Gastos {formatPrice(r.gastos[m])}
+              Entró {formatPrice(r.entradas[m])} · Gastos {formatPrice(r.gastos[m])} · Proveedores {formatPrice(r.compras[m])}
             </p>
           </div>
         ))}
       </div>
 
-      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+      <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Dato label="Total que entró" value={formatPrice(r.totalEntradas)} hint={`${r.local.count} ventas en local · ${r.web.count} pedidos web pagados`} />
-        <Dato label="Total de gastos" value={formatPrice(r.totalGastos)} />
+        <Dato label="Gastos" value={formatPrice(r.totalGastos)} />
+        <Dato label="Pagos a proveedores" value={formatPrice(r.totalCompras)} hint="Cargados en cada pedido de Compras" />
         <Dato label="Queda" value={formatPrice(r.saldoTotal)} />
       </div>
 
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+      <div className="mt-4 grid gap-3">
         <Dato
           label="Ganancia de las ventas en local"
           value={formatPrice(r.local.ganancia)}
           hint={`Vendido ${formatPrice(r.local.total)} · nos costó ${formatPrice(r.local.costo)}${r.local.sinCosto ? ` · ${r.local.sinCosto} venta${r.local.sinCosto === 1 ? "" : "s"} con productos sin costo cargado` : ""}`}
         />
-        <Dato
-          label="Pagos a proveedores"
-          value={formatPrice(r.pagosProveedores)}
-          hint="Cargados en Compras. No se restan de la caja porque no dicen si fueron en efectivo o transferencia."
-        />
       </div>
 
       <h2 className="mb-3 mt-10 font-display text-2xl font-semibold">Día por día</h2>
       <div className="overflow-x-auto rounded-lg border border-carbon/10 bg-white">
-        <table className="w-full min-w-[520px] text-sm">
+        <table className="w-full text-sm">
           <thead className="bg-crudo-200/60 text-left text-xs uppercase tracking-wide text-carbon-500">
             <tr>
-              <th className="px-4 py-3">Día</th>
-              <th className="px-4 py-3 text-right">Ventas en local</th>
-              <th className="px-4 py-3 text-right">Pedidos web</th>
-              <th className="px-4 py-3 text-right">Gastos</th>
+              <th className="px-3 py-3">Día</th>
+              <th className="px-3 py-3 text-right">En local</th>
+              <th className="px-3 py-3 text-right">Web</th>
+              <th className="px-3 py-3 text-right">Salió</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-carbon/10">
             {r.porDia.map((d) => (
               <tr key={d.dia}>
-                <td className="px-4 py-2.5">{formatDate(d.dia)}</td>
-                <td className="px-4 py-2.5 text-right tabular-nums">{d.local ? formatPrice(d.local) : "—"}</td>
-                <td className="px-4 py-2.5 text-right tabular-nums">{d.web ? formatPrice(d.web) : "—"}</td>
-                <td className="px-4 py-2.5 text-right tabular-nums">{d.gastos ? formatPrice(d.gastos) : "—"}</td>
+                <td className="px-3 py-2.5 whitespace-nowrap">{formatDate(d.dia).slice(0, 5)}</td>
+                <td className="px-3 py-2.5 text-right tabular-nums">{d.local ? formatPrice(d.local) : "—"}</td>
+                <td className="px-3 py-2.5 text-right tabular-nums">{d.web ? formatPrice(d.web) : "—"}</td>
+                <td className="px-3 py-2.5 text-right tabular-nums">{d.gastos + d.compras ? formatPrice(d.gastos + d.compras) : "—"}</td>
               </tr>
             ))}
             {!r.porDia.length && <tr><td colSpan={4} className="px-4 py-8 text-center text-carbon-500">Sin movimientos este mes.</td></tr>}

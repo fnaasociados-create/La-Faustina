@@ -63,20 +63,21 @@ export const ventaSinCosto = (v: Pick<VentaLocal, "items">) => v.items.some((i) 
 
 const porMedio = () => Object.fromEntries(CAJA_METHODS.map((m) => [m, 0])) as Record<CajaMethod, number>;
 
-export type DiaCaja = { dia: string; local: number; web: number; gastos: number };
+export type DiaCaja = { dia: string; local: number; web: number; gastos: number; compras: number };
 
 /**
  * Resumen de caja de un período: cuánto entró por cada medio (ventas en local
- * y pedidos web pagados), cuánto salió en gastos y cuánto queda.
- * Las ventas anuladas no cuentan.
+ * y pedidos web pagados), cuánto salió en gastos y en pagos a proveedores, y
+ * cuánto queda. Las ventas anuladas no cuentan.
  */
 export function resumenCaja(data: CajaData) {
   const ventas = data.ventas.filter((v) => v.status === "registrada");
   const entradas = porMedio();
   const gastos = porMedio();
+  const compras = porMedio();
   const dias = new Map<string, DiaCaja>();
   const dia = (d: string) => {
-    const x = dias.get(d) ?? { dia: d, local: 0, web: 0, gastos: 0 };
+    const x = dias.get(d) ?? { dia: d, local: 0, web: 0, gastos: 0, compras: 0 };
     dias.set(d, x);
     return x;
   };
@@ -93,9 +94,13 @@ export function resumenCaja(data: CajaData) {
     gastos[g.payment_method] += g.amount;
     dia(g.spent_on).gastos += g.amount;
   }
+  for (const p of data.pagos_proveedores) {
+    compras[p.payment_method] += p.amount;
+    dia(p.paid_at).compras += p.amount;
+  }
 
   const saldo = porMedio();
-  for (const m of CAJA_METHODS) saldo[m] = entradas[m] - gastos[m];
+  for (const m of CAJA_METHODS) saldo[m] = entradas[m] - gastos[m] - compras[m];
   const sum = (r: Record<CajaMethod, number>) => CAJA_METHODS.reduce((s, m) => s + r[m], 0);
 
   const localTotal = ventas.reduce((s, v) => s + v.total, 0);
@@ -103,9 +108,11 @@ export function resumenCaja(data: CajaData) {
   return {
     entradas,
     gastos,
+    compras,
     saldo,
     totalEntradas: sum(entradas),
     totalGastos: sum(gastos),
+    totalCompras: sum(compras),
     saldoTotal: sum(saldo),
     local: {
       count: ventas.length,
@@ -116,7 +123,6 @@ export function resumenCaja(data: CajaData) {
       anuladas: data.ventas.length - ventas.length,
     },
     web: { count: data.web.length, total: data.web.reduce((s, o) => s + o.total, 0) },
-    pagosProveedores: data.pagos_proveedores.reduce((s, p) => s + p.amount, 0),
     porDia: [...dias.values()].sort((a, b) => b.dia.localeCompare(a.dia)),
   };
 }
