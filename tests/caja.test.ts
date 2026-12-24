@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diaSiguiente, mesDe, resumenCaja, totalVenta } from "@/lib/caja";
+import { diaSiguiente, medioPagoProveedor, mesDe, resumenCaja, totalVenta } from "@/lib/caja";
 import type { VentaLocal } from "@/lib/types";
 
 const venta = (v: Partial<VentaLocal>): VentaLocal => ({
@@ -49,6 +49,8 @@ describe("resumenCaja", () => {
       pagos_proveedores: [
         { amount: 300000, paid_at: "2026-12-05", payment_method: "transferencia" },
         { amount: 100000, paid_at: "2026-12-11", payment_method: "efectivo" },
+        // Pagado con la inversión inicial: no sale de la caja.
+        { amount: 9900000, paid_at: "2026-12-12", payment_method: "inversion" },
       ],
     });
     expect(r.entradas.efectivo).toBe(10600000);
@@ -61,7 +63,16 @@ describe("resumenCaja", () => {
     expect(r.saldoTotal).toBe(10600000 + 28468000 + 500000 - 2090000 - 400000);
     expect(r.local).toMatchObject({ count: 2, ganancia: 10600000 - 7233900 + 28468000 - 16013700, anuladas: 1 });
     expect(r.totalCompras).toBe(400000);
+    expect(r.inversion).toBe(9900000);
     expect(r.porDia.map((d) => d.dia)).toEqual(["2026-12-22", "2026-12-11", "2026-12-10", "2026-12-05"]);
     expect(r.porDia[0]).toMatchObject({ web: 500000, gastos: 2090000 });
+  });
+});
+
+describe("medioPagoProveedor", () => {
+  it("sin medio guardado, lo cargado antes del corte es inversión inicial y lo de después, transferencia", () => {
+    expect(medioPagoProveedor({ created_at: "2026-12-23T20:00:00Z" })).toBe("inversion");
+    expect(medioPagoProveedor({ created_at: "2026-12-24T12:00:00Z" })).toBe("transferencia");
+    expect(medioPagoProveedor({ payment_method: "efectivo", created_at: "2026-12-01T00:00:00Z" })).toBe("efectivo");
   });
 });

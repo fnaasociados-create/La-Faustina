@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
-  type CajaMethod,
+  type PagoProveedorMedio,
   EMPTY_SETTINGS,
   type AdminUser,
   type Category,
@@ -39,7 +39,7 @@ import {
   type OrderWithItems,
   type ClientesData,
 } from "@/lib/types";
-import { FALTA_MIGRACION, diaSiguiente } from "@/lib/caja";
+import { FALTA_MIGRACION, diaSiguiente, medioPagoProveedor } from "@/lib/caja";
 import { resumenCompra } from "@/lib/compras";
 import { serverKey } from "@/lib/server-key";
 import { site } from "@/config/site";
@@ -403,7 +403,7 @@ export async function createSupabaseRepos(): Promise<{ store: StoreRepository; a
         items: [...row.items].sort((a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at)),
         extras: [...row.extras].sort((a, b) => a.created_at.localeCompare(b.created_at)),
         pagos: [...row.pagos]
-          .map((p) => ({ ...p, payment_method: p.payment_method ?? "transferencia" }))
+          .map((p) => ({ ...p, payment_method: medioPagoProveedor(p) }))
           .sort((a, b) => a.paid_at.localeCompare(b.paid_at) || a.created_at.localeCompare(b.created_at)),
       };
     },
@@ -469,7 +469,7 @@ export async function createSupabaseRepos(): Promise<{ store: StoreRepository; a
       if (missingColumn(res.error)) {
         // Sin la migración del medio de pago solo se puede guardar como transferencia (el valor por defecto).
         if (input.payment_method !== "transferencia") {
-          throw new StoreError("INVALID_ORDER", "Para elegir otro medio de pago, primero hay que correr la migración 20261225000000_pagos_proveedor_medio.sql en Supabase. Mientras tanto, se guarda como transferencia.");
+          throw new StoreError("INVALID_ORDER", "Para elegir otro medio que no sea transferencia, primero hay que correr la migración 20261225000000_pagos_proveedor_medio.sql en Supabase.");
         }
         const { payment_method: _omit, ...rest } = input;
         void _omit;
@@ -945,11 +945,11 @@ export async function createSupabaseRepos(): Promise<{ store: StoreRepository; a
         admin.listGastos(from, to),
         sb.from("orders").select("total,payment_method,created_at").eq("payment_status", "pagado").neq("status", "cancelado")
           .gte("created_at", desde).lt("created_at", hasta).limit(5000),
-        sb.from("compra_pagos").select("amount,paid_at,payment_method").gte("paid_at", from).lte("paid_at", to).limit(5000),
+        sb.from("compra_pagos").select("amount,paid_at,created_at,payment_method").gte("paid_at", from).lte("paid_at", to).limit(5000),
       ]);
-      // Sin la migración del medio de pago, todo pago a proveedor cuenta como transferencia.
+      // Sin la migración del medio de pago, se deduce por la fecha de carga (ver medioPagoProveedor).
       const pagosRes = missingColumn(pagos.error)
-        ? await sb.from("compra_pagos").select("amount,paid_at").gte("paid_at", from).lte("paid_at", to).limit(5000)
+        ? await sb.from("compra_pagos").select("amount,paid_at,created_at").gte("paid_at", from).lte("paid_at", to).limit(5000)
         : pagos;
       return {
         ventas,
@@ -958,7 +958,11 @@ export async function createSupabaseRepos(): Promise<{ store: StoreRepository; a
         // Si no se corrió la migración de pagos a proveedores, la caja anda igual.
         pagos_proveedores: missingTable(pagosRes.error)
           ? []
-          : (check(pagosRes) as { amount: number; paid_at: string; payment_method?: CajaMethod }[]).map((p) => ({ ...p, payment_method: p.payment_method ?? "transferencia" })),
+          : (check(pagosRes) as { amount: number; paid_at: string; created_at: string; payment_method?: PagoProveedorMedio }[]).map((p) => ({
+              amount: p.amount,
+              paid_at: p.paid_at,
+              payment_method: medioPagoProveedor(p),
+            })),
       };
     },
 
