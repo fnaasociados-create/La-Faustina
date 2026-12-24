@@ -42,11 +42,16 @@ export function AddToCart({ product, variants }: Props) {
     cartDrawer.open();
   }
 
-  const stockText = outOfStock ? "Sin stock por el momento" : variant.stock === 1 ? "Última unidad" : variant.stock <= 3 ? `Últimas ${variant.stock} unidades` : "En stock";
+  const stockText = variant.stock === 1 ? "Última unidad" : variant.stock <= 3 ? `Últimas ${variant.stock} unidades` : "En stock";
 
   return (
     <div>
-      <Price value={variant.price} compareAt={variant.compare_at_price} className="text-2xl font-medium" />
+      {/* Sin stock: no se muestra el precio, solo el aviso. */}
+      {outOfStock ? (
+        <p className="text-2xl font-medium">Sin stock</p>
+      ) : (
+        <Price value={variant.price} compareAt={variant.compare_at_price} className="text-2xl font-medium" />
+      )}
 
       {variants.length > 1 && (
         <fieldset className="mt-8">
@@ -77,9 +82,11 @@ export function AddToCart({ product, variants }: Props) {
         </fieldset>
       )}
 
-      <p className={`mt-6 text-sm text-crudo-100/70`} aria-live="polite">
-        {stockText}
-      </p>
+      {!outOfStock && (
+        <p className={`mt-6 text-sm text-crudo-100/70`} aria-live="polite">
+          {stockText}
+        </p>
+      )}
 
       {!outOfStock && (
         <div className="mt-4 flex items-stretch gap-3">
@@ -103,11 +110,13 @@ export function AddToCart({ product, variants }: Props) {
         <div className="flex items-center gap-4">
           <div className="min-w-0 flex-1">
             <p className="truncate text-[13px] text-crudo-100/60">{variants.length > 1 ? variant.name : product.name}</p>
-            <p className="font-semibold tabular-nums">{formatPrice(variant.price)}</p>
+            <p className="font-semibold tabular-nums">{outOfStock ? "Sin stock" : formatPrice(variant.price)}</p>
           </div>
-          <button type="button" onClick={add} disabled={outOfStock} className={`${btn.dark} !bg-negro text-crudo-100 underline-offset-[6px] hover:underline`}>
-            {outOfStock ? "Sin stock" : "Agregar"}
-          </button>
+          {!outOfStock && (
+            <button type="button" onClick={add} className={`${btn.dark} !bg-negro text-crudo-100 underline-offset-[6px] hover:underline`}>
+              Agregar
+            </button>
+          )}
         </div>
       </div>
     </div>

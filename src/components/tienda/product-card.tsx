@@ -31,17 +31,17 @@ export function ProductCard({ product, priority = false, headingLevel = 3, dark 
         <div className="absolute inset-0 transition-transform duration-700 ease-[var(--ease-apple)] group-hover:scale-[1.03]">
           <ProductImage image={product.image} name={product.name} priority={priority} />
         </div>
-        {!product.in_stock && (
-          <div className="absolute left-3 top-3">
-            <span className="rounded-[2px] bg-white/90 px-2 py-0.5 text-[11px] font-medium text-carbon-700 backdrop-blur">Sin stock</span>
-          </div>
-        )}
       </div>
       <div className="flex flex-col gap-1.5 px-1 pt-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4 sm:pt-4">
         <Heading className={`font-display text-[15px] font-medium leading-snug sm:text-[17px] ${dark ? "text-crudo-100/90 group-hover:text-crudo-100" : "text-carbon group-hover:text-cuero"}`}>
           {product.name}
         </Heading>
-        <PrecioDestacado value={product.min_price} compareAt={range ? null : product.compare_at_price} from={range} dark={dark} />
+        {product.in_stock ? (
+          <PrecioDestacado value={product.min_price} compareAt={range ? null : product.compare_at_price} from={range} dark={dark} />
+        ) : (
+          // Sin stock: no se muestra el precio, solo el aviso.
+          <span className={`shrink-0 whitespace-nowrap text-[15px] font-medium ${dark ? "text-crudo-100/70" : "text-carbon-500"}`}>Sin stock</span>
+        )}
       </div>
     </Link>
   );
