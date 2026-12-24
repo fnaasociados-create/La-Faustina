@@ -42,7 +42,7 @@ import {
   type VentaLocal,
   type VentaLocalItem,
 } from "@/lib/types";
-import { diaAR, diaSiguiente } from "@/lib/caja";
+import { diaAR, diaSiguiente, medioPagoProveedor } from "@/lib/caja";
 import { calcCompra, resumenCompra } from "@/lib/compras";
 import { qualifiesForFreeShipping } from "@/lib/shipping";
 import { StoreError, type AdminRepository, type StoreRepository, type VariantCost } from "@/lib/data/types";
@@ -1676,7 +1676,7 @@ export function createDemoRepos(opts: { dir: string; getActorEmail: () => Promis
           .filter((o) => o.payment_status === "pagado" && o.status !== "cancelado")
           .filter((o) => { const dia = diaAR(o.created_at); return dia >= from && dia <= to; })
           .map((o) => ({ total: o.total, payment_method: o.payment_method, created_at: o.created_at })),
-        pagos_proveedores: (d.compra_pagos ?? []).filter((p) => p.paid_at >= from && p.paid_at <= to).map((p) => ({ amount: p.amount, paid_at: p.paid_at, payment_method: p.payment_method ?? "transferencia" })),
+        pagos_proveedores: (d.compra_pagos ?? []).filter((p) => p.paid_at >= from && p.paid_at <= to).map((p) => ({ amount: p.amount, paid_at: p.paid_at, payment_method: medioPagoProveedor(p) })),
       }));
     },
 

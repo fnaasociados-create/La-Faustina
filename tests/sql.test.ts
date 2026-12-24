@@ -473,6 +473,7 @@ describe("compras por proveedor (SQL)", () => {
     const medio = await db.query<{ payment_method: string }>(`select payment_method from compra_pagos where compra_id = $1`, [id]);
     expect(medio.rows[0].payment_method).toBe("transferencia");
     await expect(as("authenticated", ADMIN, () => db.query(`insert into compra_pagos (compra_id, amount, payment_method) values ($1, 100, 'cheque')`, [id]))).rejects.toThrow();
+    await as("authenticated", ADMIN, () => db.query(`insert into compra_pagos (compra_id, amount, payment_method) values ($1, 100, 'inversion')`, [id]));
     const r = await as("authenticated", ADMIN, () => db.query<{ admin_receive_compra: number }>(`select admin_receive_compra($1)`, [id]));
     expect(r.rows[0].admin_receive_compra).toBe(3);
     const cost = async (v: string) => (await db.query<{ cost: number }>(`select cost from variant_costs where variant_id = $1`, [v])).rows[0]?.cost;

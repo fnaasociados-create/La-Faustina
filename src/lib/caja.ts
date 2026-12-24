@@ -1,4 +1,4 @@
-import { CAJA_METHODS, type CajaData, type CajaMethod, type VentaChannel, type VentaLocal } from "@/lib/types";
+import { CAJA_METHODS, type CajaData, type CajaMethod, type PagoProveedorMedio, type VentaChannel, type VentaLocal } from "@/lib/types";
 
 export const CHANNEL_LABEL: Record<VentaChannel, string> = {
   local: "En persona",
@@ -13,6 +13,21 @@ export const METHOD_LABEL: Record<CajaMethod, string> = {
   mercadopago: "Mercado Pago",
   otro: "Otro",
 };
+
+/** Medios para un pago a proveedor: los de la caja y la inversión inicial. */
+export const PAGO_LABEL: Record<PagoProveedorMedio, string> = { ...METHOD_LABEL, inversion: "Inversión inicial" };
+
+/**
+ * Los pagos a proveedores cargados antes de que la caja los restara (24/12/2026,
+ * 06:35 en Argentina) se hicieron con la inversión inicial de los socios.
+ */
+export const CORTE_INVERSION_INICIAL = "2026-12-24T09:35:00Z";
+
+/** Medio de un pago a proveedor; si la base todavía no lo guarda, se deduce por la fecha de carga. */
+export function medioPagoProveedor(p: { payment_method?: PagoProveedorMedio | null; created_at?: string | null }): PagoProveedorMedio {
+  if (p.payment_method) return p.payment_method;
+  return p.created_at && p.created_at < CORTE_INVERSION_INICIAL ? "inversion" : "transferencia";
+}
 
 const TZ = "America/Argentina/Buenos_Aires";
 
@@ -94,7 +109,13 @@ export function resumenCaja(data: CajaData) {
     gastos[g.payment_method] += g.amount;
     dia(g.spent_on).gastos += g.amount;
   }
+  let inversion = 0;
   for (const p of data.pagos_proveedores) {
+    // Lo pagado con la inversión inicial no sale de la caja.
+    if (p.payment_method === "inversion") {
+      inversion += p.amount;
+      continue;
+    }
     compras[p.payment_method] += p.amount;
     dia(p.paid_at).compras += p.amount;
   }
@@ -113,6 +134,8 @@ export function resumenCaja(data: CajaData) {
     totalEntradas: sum(entradas),
     totalGastos: sum(gastos),
     totalCompras: sum(compras),
+    /** Pagos a proveedores hechos con la inversión inicial (no se restan). */
+    inversion,
     saldoTotal: sum(saldo),
     local: {
       count: ventas.length,

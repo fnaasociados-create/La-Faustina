@@ -534,7 +534,7 @@ export type CompraItem = {
 
 /** Gasto del pedido entero: se prorratea entre los productos o queda como gasto único. */
 export type CompraExtra = { id: string; compra_id: string; label: string; amount: number; mode: "prorratear" | "unico"; created_at: string };
-export type CompraPago = { id: string; compra_id: string; amount: number; paid_at: string; note: string; created_at: string; payment_method: CajaMethod };
+export type CompraPago = { id: string; compra_id: string; amount: number; paid_at: string; note: string; created_at: string; payment_method: PagoProveedorMedio };
 
 export type CompraItemInput = Pick<CompraItem, "variant_id" | "product_name" | "supplier_name" | "supplier_phone" | "qty" | "unit_cost" | "sale_price" | "extras">;
 
@@ -555,6 +555,12 @@ export type VentaChannel = (typeof VENTA_CHANNELS)[number];
 /** Cómo entró (o salió) la plata. */
 export const CAJA_METHODS = ["efectivo", "transferencia", "mercadopago", "otro"] as const;
 export type CajaMethod = (typeof CAJA_METHODS)[number];
+/**
+ * Con qué se pagó a un proveedor: un medio de la caja, o la inversión inicial
+ * de los socios (esa plata no sale de la caja).
+ */
+export const PAGO_PROVEEDOR_MEDIOS = [...CAJA_METHODS, "inversion"] as const;
+export type PagoProveedorMedio = (typeof PAGO_PROVEEDOR_MEDIOS)[number];
 
 export type VentaLocalItem = {
   id: string;
@@ -626,7 +632,7 @@ export type CajaData = {
   /** Pedidos web pagados (no cancelados), por fecha del pedido. */
   web: { total: number; payment_method: PaymentMethod; created_at: string }[];
   /** Pagos a proveedores cargados en Compras (se restan de la caja de su medio). */
-  pagos_proveedores: { amount: number; paid_at: string; payment_method: CajaMethod }[];
+  pagos_proveedores: { amount: number; paid_at: string; payment_method: PagoProveedorMedio }[];
 };
 
 /** Pedido web con sus productos, para la lista de todas las ventas. */

@@ -69,7 +69,11 @@ function Resumen({ data }: { data: CajaData }) {
       <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Dato label="Total que entró" value={formatPrice(r.totalEntradas)} hint={`${r.local.count} ventas en local · ${r.web.count} pedidos web pagados`} />
         <Dato label="Gastos" value={formatPrice(r.totalGastos)} />
-        <Dato label="Pagos a proveedores" value={formatPrice(r.totalCompras)} hint="Cargados en cada pedido de Compras" />
+        <Dato
+          label="Pagos a proveedores"
+          value={formatPrice(r.totalCompras)}
+          hint={r.inversion ? `Además, ${formatPrice(r.inversion)} pagados con la inversión inicial (no salen de la caja)` : "Cargados en cada pedido de Compras"}
+        />
         <Dato label="Queda" value={formatPrice(r.saldoTotal)} />
       </div>
 
