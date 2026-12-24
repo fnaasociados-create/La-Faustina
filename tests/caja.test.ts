@@ -46,17 +46,22 @@ describe("resumenCaja", () => {
       gastos: [{ id: "g", spent_on: "2026-12-22", detail: "bolsas", amount: 2090000, payment_method: "transferencia", actor_email: null, created_at: "" }],
       // 23/12 02:00 UTC = 22/12 23:00 en Argentina
       web: [{ total: 500000, payment_method: "mercadopago", created_at: "2026-12-23T02:00:00Z" }],
-      pagos_proveedores: [{ amount: 300000, paid_at: "2026-12-05" }],
+      pagos_proveedores: [
+        { amount: 300000, paid_at: "2026-12-05", payment_method: "transferencia" },
+        { amount: 100000, paid_at: "2026-12-11", payment_method: "efectivo" },
+      ],
     });
     expect(r.entradas.efectivo).toBe(10600000);
     expect(r.entradas.transferencia).toBe(28468000);
-    expect(r.saldo.transferencia).toBe(28468000 - 2090000);
+    // Los pagos a proveedores se restan del medio con que se pagaron.
+    expect(r.saldo.transferencia).toBe(28468000 - 2090000 - 300000);
+    expect(r.saldo.efectivo).toBe(10600000 - 100000);
     expect(r.saldo.mercadopago).toBe(500000);
     expect(r.totalEntradas).toBe(10600000 + 28468000 + 500000);
-    expect(r.saldoTotal).toBe(10600000 + 28468000 + 500000 - 2090000);
+    expect(r.saldoTotal).toBe(10600000 + 28468000 + 500000 - 2090000 - 400000);
     expect(r.local).toMatchObject({ count: 2, ganancia: 10600000 - 7233900 + 28468000 - 16013700, anuladas: 1 });
-    expect(r.pagosProveedores).toBe(300000);
-    expect(r.porDia.map((d) => d.dia)).toEqual(["2026-12-22", "2026-12-11", "2026-12-10"]);
+    expect(r.totalCompras).toBe(400000);
+    expect(r.porDia.map((d) => d.dia)).toEqual(["2026-12-22", "2026-12-11", "2026-12-10", "2026-12-05"]);
     expect(r.porDia[0]).toMatchObject({ web: 500000, gastos: 2090000 });
   });
 });

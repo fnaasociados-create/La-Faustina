@@ -534,7 +534,7 @@ export type CompraItem = {
 
 /** Gasto del pedido entero: se prorratea entre los productos o queda como gasto único. */
 export type CompraExtra = { id: string; compra_id: string; label: string; amount: number; mode: "prorratear" | "unico"; created_at: string };
-export type CompraPago = { id: string; compra_id: string; amount: number; paid_at: string; note: string; created_at: string };
+export type CompraPago = { id: string; compra_id: string; amount: number; paid_at: string; note: string; created_at: string; payment_method: CajaMethod };
 
 export type CompraItemInput = Pick<CompraItem, "variant_id" | "product_name" | "supplier_name" | "supplier_phone" | "qty" | "unit_cost" | "sale_price" | "extras">;
 
@@ -625,8 +625,8 @@ export type CajaData = {
   gastos: Gasto[];
   /** Pedidos web pagados (no cancelados), por fecha del pedido. */
   web: { total: number; payment_method: PaymentMethod; created_at: string }[];
-  /** Pagos a proveedores cargados en Compras. */
-  pagos_proveedores: { amount: number; paid_at: string }[];
+  /** Pagos a proveedores cargados en Compras (se restan de la caja de su medio). */
+  pagos_proveedores: { amount: number; paid_at: string; payment_method: CajaMethod }[];
 };
 
 /** Pedido web con sus productos, para la lista de todas las ventas. */

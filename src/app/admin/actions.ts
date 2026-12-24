@@ -917,8 +917,10 @@ export async function addCompraPagoAction(compraId: string, _prev: ActionState, 
     if (amount === null || amount <= 0) invalid("Monto inválido.");
     const d = str(fd, "paid_at").trim() || new Date().toISOString().slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) invalid("Fecha inválida.");
-    await (await getAdminRepo()).addCompraPago(compraId, { amount, paid_at: d, note: str(fd, "note").trim().slice(0, 200) });
-    return "Pago registrado.";
+    const medio = str(fd, "payment_method") || "transferencia";
+    if (!(CAJA_METHODS as readonly string[]).includes(medio)) invalid("Elegí cómo se pagó.");
+    await (await getAdminRepo()).addCompraPago(compraId, { amount, paid_at: d, note: str(fd, "note").trim().slice(0, 200), payment_method: medio as CajaMethod });
+    return "Pago registrado. Ya se restó de la caja.";
   });
 }
 

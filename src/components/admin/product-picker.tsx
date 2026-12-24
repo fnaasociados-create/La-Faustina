@@ -41,11 +41,11 @@ export function ProductPicker({
 
   if (selected) {
     return (
-      <div className="flex items-center gap-3 rounded-[2px] border border-cuero/40 bg-crudo-100 p-2">
+      <div className="grid grid-cols-[2.75rem_minmax(0,1fr)_auto] items-center gap-3 rounded-[2px] border border-cuero/40 bg-crudo-100 p-2">
         <Thumb src={selected.image} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium">{selected.label}</span>
-          <span className="text-xs text-carbon-500">{formatPrice(selected.price)} · hay {selected.stock}</span>
+        <span className="min-w-0">
+          <span className="line-clamp-2 font-medium leading-snug">{selected.label}</span>
+          <span className="block whitespace-nowrap text-xs text-carbon-500">{formatPrice(selected.price)} · hay {selected.stock}</span>
         </span>
         <button type="button" className="shrink-0 px-2 text-sm font-semibold text-cuero" onClick={() => { onChange(""); setQ(""); }}>
           Cambiar
@@ -69,15 +69,19 @@ export function ProductPicker({
       <ul className="mt-1 max-h-72 overflow-y-auto rounded-[2px] border border-carbon/10 bg-white" aria-label="Resultados">
         {results.map((o) => (
           <li key={o.id}>
-            <button type="button" onClick={() => onChange(o.id)} className="flex w-full items-center gap-3 px-2 py-1.5 text-left hover:bg-crudo-100">
+            <button
+              type="button"
+              onClick={() => onChange(o.id)}
+              className="grid w-full grid-cols-[2.75rem_minmax(0,1fr)_6.5rem] items-center gap-3 px-2 py-1.5 text-left hover:bg-crudo-100"
+            >
               <Thumb src={o.image} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium">{o.label}</span>
-                <span className="text-xs text-carbon-500">{o.group}</span>
+              <span className="min-w-0">
+                <span className="line-clamp-2 text-sm font-medium leading-snug">{o.label}</span>
+                <span className="block truncate text-xs text-carbon-500">{o.group}</span>
               </span>
-              <span className="shrink-0 text-right text-sm tabular-nums">
-                {formatPrice(o.price)}
-                <span className={`block text-xs ${o.stock > 0 ? "text-carbon-500" : "text-punzo"}`}>{o.stock > 0 ? `hay ${o.stock}` : "sin stock"}</span>
+              <span className="text-right text-sm tabular-nums">
+                <span className="block whitespace-nowrap">{formatPrice(o.price)}</span>
+                <span className={`block whitespace-nowrap text-xs ${o.stock > 0 ? "text-carbon-500" : "text-punzo"}`}>{o.stock > 0 ? `hay ${o.stock}` : "sin stock"}</span>
               </span>
             </button>
           </li>

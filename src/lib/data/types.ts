@@ -142,7 +142,7 @@ export interface AdminRepository {
   deleteCompraItem(id: string): Promise<void>;
   addCompraExtra(compraId: string, input: Pick<CompraExtra, "label" | "amount" | "mode">): Promise<void>;
   deleteCompraExtra(id: string): Promise<void>;
-  addCompraPago(compraId: string, input: Pick<CompraPago, "amount" | "paid_at" | "note">): Promise<void>;
+  addCompraPago(compraId: string, input: Pick<CompraPago, "amount" | "paid_at" | "note" | "payment_method">): Promise<void>;
   deleteCompraPago(id: string): Promise<void>;
   updateVariant(id: string, input: VariantInput): Promise<void>;
   deleteVariant(id: string): Promise<void>;

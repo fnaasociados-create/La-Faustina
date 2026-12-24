@@ -13,6 +13,9 @@ import { HORAS_PARA_PAGAR } from "@/config/pagos";
  * Inicio de hoy: lo que pasó hoy y lo que hay que hacer, pensado para el celular.
  * Primero los botones de todos los días, después la plata de hoy, lo pendiente y el stock.
  */
+/** Desde cuándo se suma la plata en caja (antes de esta fecha no hay movimientos). */
+const DESDE_SIEMPRE = "2026-01-01";
+
 export default async function AdminHome() {
   const admin = await requireAdmin();
   const repo = await getAdminRepo();
@@ -27,7 +30,7 @@ export default async function AdminHome() {
       throw err;
     }
   };
-  const [stats, settings, queue, products, cajaHoy, cajaMes, impagos] = await Promise.all([
+  const [stats, settings, queue, products, cajaHoy, cajaMes, impagos, cajaTotal] = await Promise.all([
     repo.dashboard(),
     repo.getSettings(),
     repo.listFulfillmentQueue(),
@@ -35,6 +38,8 @@ export default async function AdminHome() {
     cajaDe(hoy, hoy),
     cajaDe(mes.from, hoy),
     repo.listOrders({ status: "nuevo", payment_status: "pendiente" }),
+    // Plata en caja: todo lo que entró menos gastos y pagos a proveedores, desde que usan el panel.
+    cajaDe(DESDE_SIEMPRE, hoy),
   ]);
   // El pago por transferencia que vence primero (se cancela solo a las HORAS_PARA_PAGAR h).
   const plazos = impagos
@@ -46,10 +51,11 @@ export default async function AdminHome() {
 
   const rHoy = cajaHoy ? resumenCaja(cajaHoy) : null;
   const rMes = cajaMes ? resumenCaja(cajaMes) : null;
+  const rTotal = cajaTotal ? resumenCaja(cajaTotal) : null;
   const stock = alertasStock(products);
   const missingTransfer = !settings.transfer_cbu && !settings.transfer_alias;
   const ventasHoy = (cajaHoy?.ventas ?? []).filter((v) => v.status === "registrada");
-  const medios = rHoy ? CAJA_METHODS.filter((m) => m === "efectivo" || m === "transferencia" || rHoy.entradas[m]) : [];
+  const medios = rTotal ? CAJA_METHODS.filter((m) => m === "efectivo" || m === "transferencia" || rTotal.entradas[m] || rTotal.gastos[m] || rTotal.compras[m]) : [];
 
   const acciones = [
     { href: "/admin/ventas-local", label: "Venta rápida", hint: "En persona, WhatsApp o Instagram", primary: true },
@@ -100,24 +106,17 @@ export default async function AdminHome() {
               {rHoy.local.count} venta{rHoy.local.count === 1 ? "" : "s"} en persona · {rHoy.web.count} pedido{rHoy.web.count === 1 ? "" : "s"} web pagado{rHoy.web.count === 1 ? "" : "s"}
               {rHoy.local.count > 0 && <> · ganancia en persona {formatPrice(rHoy.local.ganancia)}</>}
             </p>
-            <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {medios.map((m) => (
-                <div key={m} className="rounded-md bg-crudo-100 p-3">
-                  <dt className="text-xs uppercase tracking-wide text-carbon-500">{METHOD_LABEL[m]}</dt>
-                  <dd className="mt-1 text-xl font-semibold tabular-nums">{formatPrice(rHoy.saldo[m])}</dd>
-                </div>
-              ))}
-            </dl>
             {ventasHoy.length > 0 && (
               <ul className="mt-4 divide-y divide-carbon/10 text-sm">
                 {ventasHoy.slice(0, 5).map((v) => (
-                  <li key={v.id} className="flex items-baseline justify-between gap-3 py-2">
-                    <span className="min-w-0 truncate">
-                      {v.items.map((i) => `${i.qty} × ${i.product_name}`).join(", ")}
-                      {v.customer && <span className="text-carbon-500"> · {v.customer}</span>}
+                  <li key={v.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 py-2">
+                    <span className="min-w-0">
+                      <span className="line-clamp-2">{v.items.map((i) => `${i.qty} × ${i.product_name}`).join(", ")}</span>
+                      {v.customer && <span className="block truncate text-xs text-carbon-500">{v.customer}</span>}
                     </span>
-                    <span className="shrink-0 font-semibold tabular-nums">
-                      {formatPrice(v.total)} <span className="font-normal text-carbon-500">{METHOD_LABEL[v.payment_method]}</span>
+                    <span className="text-right tabular-nums">
+                      <span className="block whitespace-nowrap font-semibold">{formatPrice(v.total)}</span>
+                      <span className="block whitespace-nowrap text-xs text-carbon-500">{METHOD_LABEL[v.payment_method]}</span>
                     </span>
                   </li>
                 ))}
@@ -129,7 +128,8 @@ export default async function AdminHome() {
             {rMes && (
               <p className="mt-4 border-t border-carbon/10 pt-3 text-sm text-carbon-700">
                 En {mes.label.toLowerCase()}: entraron <strong className="tabular-nums">{formatPrice(rMes.totalEntradas)}</strong>, gastos{" "}
-                <strong className="tabular-nums">{formatPrice(rMes.totalGastos)}</strong>, quedan <strong className="tabular-nums">{formatPrice(rMes.saldoTotal)}</strong>.
+                <strong className="tabular-nums">{formatPrice(rMes.totalGastos)}</strong>, proveedores{" "}
+                <strong className="tabular-nums">{formatPrice(rMes.totalCompras)}</strong>, quedan <strong className="tabular-nums">{formatPrice(rMes.saldoTotal)}</strong>.
               </p>
             )}
           </>
@@ -137,6 +137,24 @@ export default async function AdminHome() {
           <p className="mt-2 text-sm text-carbon-500">{FALTA_MIGRACION}</p>
         )}
       </section>
+
+      {rTotal && (
+        <section aria-labelledby="titulo-plata" className="rounded-lg border border-carbon/10 bg-white p-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="titulo-plata" className="font-display text-2xl font-semibold">Plata en caja</h2>
+            <span className="font-display text-2xl font-semibold tabular-nums">{formatPrice(rTotal.saldoTotal)}</span>
+          </div>
+          <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {medios.map((m) => (
+              <div key={m} className="rounded-md bg-crudo-100 p-3">
+                <dt className="text-xs uppercase tracking-wide text-carbon-500">{METHOD_LABEL[m]}</dt>
+                <dd className={`mt-1 text-xl font-semibold tabular-nums ${rTotal.saldo[m] < 0 ? "text-punzo" : ""}`}>{formatPrice(rTotal.saldo[m])}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-3 text-xs text-carbon-500">Lo que entró menos los gastos y los pagos a proveedores, desde que usan el panel.</p>
+        </section>
+      )}
 
       {pendientes.length > 0 && (
         <section aria-labelledby="titulo-pendiente" className="rounded-lg border-2 border-suela/50 bg-white p-5">
