@@ -72,6 +72,10 @@ export const checkoutSchema = z
         message: "Código postal inválido (ej.: 1980 o B1980XXX).",
       });
     }
+  }, {
+    // Revisa la dirección aunque falten otros datos, así todos los errores aparecen
+    // juntos en el primer intento y no de a tandas.
+    when: (payload) => typeof payload.value === "object" && payload.value !== null,
   });
 
 export type CheckoutInput = z.infer<typeof checkoutSchema>;
