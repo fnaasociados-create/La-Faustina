@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { placeOrderAction, quoteShippingAction, type CheckoutState, type ShippingQuoteState } from "@/app/(tienda)/actions";
 import { PAYMENT_HINT, PAYMENT_LABEL } from "@/lib/payments";
 import type { PaymentMethod } from "@/lib/types";
@@ -9,11 +9,17 @@ import { PROVINCES } from "@/config/site";
 import { formatPrice } from "@/lib/format";
 import { btn, field, labelTienda } from "@/components/ui/styles";
 import { useFreshCart } from "./use-fresh-cart";
+import { loadDraft, saveDraft, type CheckoutDraft } from "@/lib/checkout-draft";
+
+// El borrador se lee una sola vez por carga de página (el servidor no lo ve).
+let draftCache: CheckoutDraft | null | undefined;
+const readDraft = () => (draftCache === undefined ? (draftCache = loadDraft()) : draftCache);
+const noSubscribe = () => () => {};
 
 function Field({
-  name, text, state, type = "text", required = false, autoComplete, className = "", hint, inputMode,
+  name, text, state, initial, type = "text", required = false, autoComplete, className = "", hint, inputMode,
 }: {
-  name: string; text: string; state: CheckoutState; type?: string; required?: boolean; autoComplete?: string;
+  name: string; text: string; state: CheckoutState; initial: Record<string, string>; type?: string; required?: boolean; autoComplete?: string;
   className?: string; hint?: string; inputMode?: React.HTMLAttributes<HTMLInputElement>["inputMode"];
 }) {
   // El error se oculta apenas la persona corrige el campo; reaparece si vuelve a fallar al enviar.
@@ -31,7 +37,7 @@ function Field({
         required={required}
         autoComplete={autoComplete}
         inputMode={inputMode}
-        defaultValue={state.values?.[name] ?? ""}
+        defaultValue={initial[name] ?? ""}
         onChange={() => error && setEditedAfter(state)}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? `${name}-error` : undefined}
@@ -53,8 +59,14 @@ export function CheckoutForm({
 }) {
   const { lines, subtotal, loading, hasIssues } = useFreshCart();
   const [state, formAction, pending] = useActionState(placeOrderAction, {});
-  const [method, setMethod] = useState(state.values?.shipping_method ?? "correo");
-  const [payment, setPayment] = useState<string>(state.values?.payment_method ?? paymentMethods[0] ?? "transferencia");
+  // Borrador guardado en el teléfono: el navegador de Instagram recarga la página al volver a la app.
+  const draft = useSyncExternalStore(noSubscribe, readDraft, () => null);
+  const initial: Record<string, string> = state.values ?? draft ?? {};
+  const [methodChoice, setMethod] = useState<string | null>(state.values?.shipping_method ?? null);
+  const method = methodChoice ?? (draft?.shipping_method === "retiro" ? "retiro" : "correo");
+  const [paymentChoice, setPayment] = useState<string | null>(state.values?.payment_method ?? null);
+  const draftPayment = draft?.payment_method && (paymentMethods as string[]).includes(draft.payment_method) ? draft.payment_method : null;
+  const payment = paymentChoice ?? draftPayment ?? paymentMethods[0] ?? "transferencia";
   const [quote, setQuote] = useState<ShippingQuoteState | null>(null);
   const [quoting, setQuoting] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
@@ -83,13 +95,32 @@ export function CheckoutForm({
       }
     }, 500);
   };
+  const storeDraft = () => {
+    const form = formRef.current;
+    if (!form) return;
+    const values: Record<string, unknown> = {};
+    for (const [k, v] of new FormData(form).entries()) if (typeof v === "string") values[k] = v;
+    saveDraft(values);
+  };
+  useEffect(() => {
+    const onHide = () => document.visibilityState === "hidden" && storeDraft();
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", storeDraft);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", storeDraft);
+      storeDraft();
+      draftCache = undefined; // al volver al checkout se lee el borrador más nuevo
+    };
+  }, []);
+
   useEffect(() => {
     if (method === "correo") requestQuote();
     return () => {
       if (timer.current) clearTimeout(timer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [method, itemsKey]);
+  }, [method, itemsKey, draft]);
 
   if (!loading && !lines.length) {
     return (
@@ -150,7 +181,14 @@ export function CheckoutForm({
   const stepNumber = "rotulo text-crudo-100/55";
 
   return (
-    <form ref={formRef} action={formAction} className="grid gap-12 lg:grid-cols-[1fr_380px] lg:gap-16" noValidate>
+    <form
+      key={draft ? "con-borrador" : "nuevo"}
+      ref={formRef}
+      action={formAction}
+      onChange={storeDraft}
+      className="grid gap-12 lg:grid-cols-[1fr_380px] lg:gap-16"
+      noValidate
+    >
       <input type="hidden" name="items" value={items} />
 
       {/* Resumen plegable (celular) */}
@@ -166,10 +204,10 @@ export function CheckoutForm({
         <section className={step}>
           <h2 className={stepTitle}><span className={stepNumber}>1</span>Tus datos</h2>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field name="customer_name" text="Nombre y apellido" state={state} required autoComplete="name" className="sm:col-span-2" />
-            <Field name="customer_email" text="Email" type="email" state={state} required autoComplete="email" />
-            <Field name="customer_phone" text="Teléfono o WhatsApp" type="tel" state={state} required autoComplete="tel" inputMode="tel" />
-            <Field name="customer_dni" text="DNI o CUIT (opcional)" state={state} inputMode="numeric" hint="Útil para el envío y la factura." />
+            <Field name="customer_name" text="Nombre y apellido" state={state} initial={initial} required autoComplete="name" className="sm:col-span-2" />
+            <Field name="customer_email" text="Email" type="email" state={state} initial={initial} required autoComplete="email" />
+            <Field name="customer_phone" text="Teléfono o WhatsApp" type="tel" state={state} initial={initial} required autoComplete="tel" inputMode="tel" />
+            <Field name="customer_dni" text="DNI o CUIT (opcional)" state={state} initial={initial} inputMode="numeric" hint="Útil para el envío y la factura." />
           </div>
         </section>
 
@@ -202,16 +240,16 @@ export function CheckoutForm({
               const name = (e.target as HTMLInputElement).name;
               if (name === "address_postal_code" || name === "address_province") requestQuote();
             }}>
-              <Field name="address_street" text="Calle" state={state} required autoComplete="address-line1" className="sm:col-span-4" />
-              <Field name="address_number" text="Altura" state={state} required className="sm:col-span-2" />
-              <Field name="address_apartment" text="Piso / Depto. (opcional)" state={state} autoComplete="address-line2" className="sm:col-span-2" />
-              <Field name="address_city" text="Localidad" state={state} required autoComplete="address-level2" className="sm:col-span-4" />
+              <Field name="address_street" text="Calle" state={state} initial={initial} required autoComplete="address-line1" className="sm:col-span-4" />
+              <Field name="address_number" text="Altura" state={state} initial={initial} required className="sm:col-span-2" />
+              <Field name="address_apartment" text="Piso / Depto. (opcional)" state={state} initial={initial} autoComplete="address-line2" className="sm:col-span-2" />
+              <Field name="address_city" text="Localidad" state={state} initial={initial} required autoComplete="address-level2" className="sm:col-span-4" />
               <div className="sm:col-span-4">
                 <label htmlFor="address_province" className={labelTienda}>Provincia <span className="text-punzo" aria-hidden>*</span></label>
                 <select
                   id="address_province"
                   name="address_province"
-                  defaultValue={state.values?.address_province ?? ""}
+                  defaultValue={initial.address_province ?? ""}
                   aria-invalid={Boolean(state.fieldErrors?.address_province)}
                   className={field}
                 >
@@ -220,7 +258,7 @@ export function CheckoutForm({
                 </select>
                 {state.fieldErrors?.address_province && <p className="mt-1.5 text-[13px] text-punzo">{state.fieldErrors.address_province}</p>}
               </div>
-              <Field name="address_postal_code" text="Código postal" state={state} required autoComplete="postal-code" className="sm:col-span-2" />
+              <Field name="address_postal_code" text="Código postal" state={state} initial={initial} required autoComplete="postal-code" className="sm:col-span-2" />
             </div>
           )}
         </section>
@@ -244,7 +282,7 @@ export function CheckoutForm({
           {state.fieldErrors?.payment_method && <p className="mt-1.5 text-[13px] text-punzo">{state.fieldErrors.payment_method}</p>}
           <div className="mt-6">
             <label htmlFor="notes" className={labelTienda}>Comentarios (opcional)</label>
-            <textarea id="notes" name="notes" rows={3} maxLength={600} defaultValue={state.values?.notes ?? ""} className={field} placeholder="Horario para recibir, aclaraciones del pedido…" />
+            <textarea id="notes" name="notes" rows={3} maxLength={600} defaultValue={initial.notes ?? ""} className={field} placeholder="Horario para recibir, aclaraciones del pedido…" />
           </div>
         </section>
       </div>
