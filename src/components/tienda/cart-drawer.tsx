@@ -8,9 +8,10 @@ import { Sheet } from "@/components/ui/sheet";
 import { btn } from "@/components/ui/styles";
 import { MAX_QTY_PER_LINE } from "@/lib/limits";
 import { ProductImage } from "./product-image";
+import { EnvioGratisAviso } from "./envio-gratis";
 
 /** Mini-carrito lateral. Los precios definitivos se verifican en /carrito y en el checkout. */
-export function CartDrawer() {
+export function CartDrawer({ freeShippingMin = null }: { freeShippingMin?: number | null }) {
   const open = useCartDrawerOpen();
   const lines = useCart();
   const subtotal = lines.reduce((s, l) => s + l.price * l.quantity, 0);
@@ -57,6 +58,7 @@ export function CartDrawer() {
               <span>Subtotal</span>
               <span className="font-semibold tabular-nums">{formatPrice(subtotal)}</span>
             </div>
+            <EnvioGratisAviso min={freeShippingMin} subtotal={subtotal} />
             <p className="text-xs text-crudo-100/60">El envío se define en el checkout. El stock se verifica al confirmar.</p>
             <Link href="/checkout" onClick={cartDrawer.close} className={`${btn.claro} w-full`}>Finalizar compra</Link>
             <Link href="/carrito" onClick={cartDrawer.close} className={`${btn.contorno} w-full`}>Ver carrito</Link>

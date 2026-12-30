@@ -2,13 +2,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { btn } from "@/components/ui/styles";
 import { mercadoPagoConfigured } from "@/lib/payments/mercadopago";
+import { getStore } from "@/lib/data";
+import { formatPrice } from "@/lib/format";
+import { freeShippingMin } from "@/lib/shipping";
 
 export const metadata: Metadata = { title: "Cómo comprar" };
 
-function getSteps(conMercadoPago: boolean) {
+function getSteps(conMercadoPago: boolean, envioGratis: number | null) {
   return [
   ["Elegí tus productos", "Navegá por categorías o usá el buscador. En cada producto elegí la variante (tamaño, color, talle) y sumala al carrito."],
-  ["Completá tus datos", "En el checkout cargá tus datos y elegí si retirás en Brandsen o preferís envío a domicilio por Correo Argentino. El costo del envío se calcula con tu código postal, y es gratis en compras grandes."],
+  ["Completá tus datos", `En el checkout cargá tus datos y elegí si retirás en Brandsen o preferís envío a domicilio por Correo Argentino. El costo del envío se calcula con tu código postal${envioGratis !== null ? `, y es gratis en compras desde ${formatPrice(envioGratis)}` : ""}.`],
   ["Elegí cómo pagar", conMercadoPago
       ? "Con Mercado Pago (tarjeta de crédito, débito o dinero en cuenta) o por transferencia bancaria. Al confirmar, tu pedido queda registrado y reservamos el stock."
       : "Por transferencia bancaria. Al confirmar, tu pedido queda registrado y reservamos el stock."],
@@ -19,8 +22,9 @@ function getSteps(conMercadoPago: boolean) {
   ] as const;
 }
 
-export default function ComoComprarPage() {
-  const steps = getSteps(mercadoPagoConfigured());
+export default async function ComoComprarPage() {
+  const settings = await (await getStore()).getSettings();
+  const steps = getSteps(mercadoPagoConfigured(), freeShippingMin(settings));
   return (
     <div className="mx-auto w-full max-w-2xl px-5 pt-16 sm:px-8">
       <h1 className="text-5xl sm:text-6xl">Cómo comprar</h1>

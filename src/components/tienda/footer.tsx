@@ -4,7 +4,8 @@ import type { Category, StoreSettings } from "@/lib/types";
 import { container } from "@/components/ui/styles";
 import { Logo, MARCA_ID } from "@/components/ui/logo";
 import { SelloCircular } from "@/components/marca/sellos";
-import { instagramLink, whatsappLink } from "@/lib/format";
+import { formatPrice, instagramLink, whatsappLink } from "@/lib/format";
+import { freeShippingMin } from "@/lib/shipping";
 
 export function Footer({ categories, settings }: { categories: Category[]; settings: StoreSettings }) {
   const business = [settings.business_legal_name, settings.business_cuit && `CUIT ${settings.business_cuit}`, settings.business_address]
@@ -13,6 +14,7 @@ export function Footer({ categories, settings }: { categories: Category[]; setti
   const head = "rotulo mb-4 text-crudo-100/55";
   const link = "text-crudo-100/75 transition-colors hover:text-crudo-100";
   const wa = whatsappLink(settings.contact_whatsapp, "");
+  const envioGratis = freeShippingMin(settings);
   const ig = instagramLink(settings.contact_instagram);
 
   return (
@@ -23,6 +25,9 @@ export function Footer({ categories, settings }: { categories: Category[]; setti
           <p className="max-w-64 font-display text-lg italic leading-snug text-crudo-100/80">
             Mates, cuchillos y cuero elegidos a mano, despachados desde {site.origin}.
           </p>
+          {envioGratis !== null && (
+            <p className="text-[15px] text-crudo-100/80">Envío gratis en compras desde {formatPrice(envioGratis)}.</p>
+          )}
           <span className="block w-28 text-crudo-100/35" aria-hidden>
             <SelloCircular id={MARCA_ID} uid="pie" size={112} />
           </span>

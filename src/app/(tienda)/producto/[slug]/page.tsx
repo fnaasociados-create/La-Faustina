@@ -8,6 +8,8 @@ import { ProductGrid } from "@/components/tienda/product-card";
 import { container } from "@/components/ui/styles";
 import { site } from "@/config/site";
 import { mercadoPagoConfigured } from "@/lib/payments/mercadopago";
+import { formatPrice, whatsappLink } from "@/lib/format";
+import { freeShippingMin } from "@/lib/shipping";
 
 export async function generateMetadata({ params }: PageProps<"/producto/[slug]">): Promise<Metadata> {
   const { slug } = await params;
@@ -27,8 +29,11 @@ export async function generateMetadata({ params }: PageProps<"/producto/[slug]">
 export default async function ProductoPage({ params }: PageProps<"/producto/[slug]">) {
   const { slug } = await params;
   const store = await getStore();
-  const product = await store.getProductBySlug(slug);
+  const [product, settings] = await Promise.all([store.getProductBySlug(slug), store.getSettings()]);
   if (!product) notFound();
+  const envioGratis = freeShippingMin(settings);
+  // Consulta por WhatsApp con el nombre del producto ya escrito.
+  const consulta = whatsappLink(settings.contact_whatsapp, `Hola, quiero consultar por ${product.name}.`);
   const related = product.category
     ? (await store.listProducts({ categorySlug: product.category.slug, limit: 5 })).filter((p) => p.id !== product.id).slice(0, 4)
     : [];
@@ -57,11 +62,22 @@ export default async function ProductoPage({ params }: PageProps<"/producto/[slu
               product={{ name: product.name, slug: product.slug, image_url: product.images[0]?.url ?? null }}
               variants={product.variants}
             />
+            {consulta && (
+              <a
+                href={consulta}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-4 inline-flex items-center gap-2 text-[15px] text-crudo-100/80 underline underline-offset-4 hover:text-crudo-100"
+              >
+                Consultar por WhatsApp
+              </a>
+            )}
           </div>
           <dl className="mt-10 space-y-1 text-[15px]">
             {[
               ["Pago", mercadoPagoConfigured() ? "Mercado Pago o transferencia" : "Transferencia bancaria"],
               ["Entrega", "Correo Argentino a todo el país o retiro en Brandsen"],
+              ...(envioGratis !== null ? [["Envío gratis", `En compras desde ${formatPrice(envioGratis)}`]] : []),
               ["Arrepentimiento", "10 días corridos desde la entrega"],
             ].map(([k, v]) => (
               <div key={k} className="flex justify-between gap-4 py-2">

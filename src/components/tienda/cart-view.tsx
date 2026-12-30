@@ -8,8 +8,9 @@ import { btn } from "@/components/ui/styles";
 import { ProductImage } from "./product-image";
 import { useFreshCart } from "./use-fresh-cart";
 import { MAX_QTY_PER_LINE } from "@/lib/limits";
+import { EnvioGratisAviso } from "./envio-gratis";
 
-export function CartView() {
+export function CartView({ freeShippingMin = null }: { freeShippingMin?: number | null }) {
   const { lines, subtotal, loading, hasIssues } = useFreshCart();
 
   if (!lines.length) {
@@ -65,6 +66,7 @@ export function CartView() {
         <dl className="space-y-3 text-[15px]">
           <div className="flex justify-between"><dt className="text-crudo-100/60">Subtotal</dt><dd className="tabular-nums">{formatPrice(subtotal)}</dd></div>
           <div className="flex justify-between"><dt className="text-crudo-100/60">Envío</dt><dd>Se define en el checkout</dd></div>
+          <EnvioGratisAviso min={freeShippingMin} subtotal={subtotal} />
           <div className="flex justify-between border-t border-crudo-100/[0.08] pt-4 text-xl font-semibold"><dt>Total</dt><dd className="tabular-nums">{formatPrice(subtotal)}</dd></div>
         </dl>
         {hasIssues && <p className="mt-4 rounded-[3px] bg-punzo/[0.07] p-4 text-sm text-punzo">Corregí los productos marcados para continuar.</p>}
